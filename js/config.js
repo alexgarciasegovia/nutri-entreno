@@ -7,6 +7,6 @@
 //  (datos de prueba guardados solo en este navegador).
 // =============================================================
 window.APP_CONFIG = {
-  SUPABASE_URL: '',
-  SUPABASE_KEY: '',
+  SUPABASE_URL: 'https://kfpnkgpbztdwqbocepmo.supabase.co',
+  SUPABASE_KEY: 'sb_publishable_qNt_2HSIGq8rsoy3Hq2b9w_nV5gHTWh',
 };
