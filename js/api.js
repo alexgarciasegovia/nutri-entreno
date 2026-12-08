@@ -3,6 +3,23 @@
   const cfg = window.APP_CONFIG || {};
   const configured = !!(cfg.SUPABASE_URL && cfg.SUPABASE_KEY && window.supabase);
   const MODE_KEY = 'ne_mode';
+  const t5 = (t) => (t ? String(t).slice(0, 5) : null);
+
+  // Deportes de serie (se crean la primera vez)
+  const DEFAULT_SPORTS = [
+    { nombre: 'CrossFit', color: '#ff3b6b' },
+    { nombre: 'Grappling', color: '#3b82f6' },
+    { nombre: 'Halterofilia', color: '#f5b700' },
+    { nombre: 'Gym', color: '#8b3dff' },
+    { nombre: 'Bici', color: '#22c55e' },
+    { nombre: 'Correr', color: '#06b6d4' },
+    { nombre: 'Otro', color: '#9ca3af' },
+  ];
+  const cleanWorkout = (w) => ({
+    fecha: w.fecha, hora: w.hora || null, deporte_id: w.deporte_id,
+    duracion_min: w.duracion_min || null, intensidad: w.intensidad || null,
+    distancia_km: w.distancia_km || null, notas: w.notas || null,
+  });
 
   // ---------------------------------------------------------------- SUPABASE
   function supabaseApi() {
@@ -30,6 +47,30 @@
         const row = { user_id: u.id, nombre: p.nombre || null, altura_cm: p.altura_cm || null, fecha_nacimiento: p.fecha_nacimiento || null, objetivo: p.objetivo || null };
         return ok(await sb.from('perfil').upsert(row).select().single());
       },
+      // Deportes
+      async sports() {
+        let list = ok(await sb.from('deportes').select('*').order('orden').order('created_at'));
+        if (!list.length) list = ok(await sb.from('deportes').insert(DEFAULT_SPORTS.map((s, i) => Object.assign({ orden: i }, s))).select().order('orden'));
+        return list;
+      },
+      async saveSport(s) {
+        const row = { nombre: s.nombre, color: s.color, orden: s.orden || 0, activo: s.activo !== false };
+        return s.id ? ok(await sb.from('deportes').update(row).eq('id', s.id).select().single()) : ok(await sb.from('deportes').insert(row).select().single());
+      },
+      async deleteSport(id) {
+        const { error } = await sb.from('deportes').delete().eq('id', id);
+        if (error) throw new Error(/foreign key|violates/i.test(error.message) ? 'Tiene entrenos apuntados: desactívalo en vez de borrarlo' : error.message);
+      },
+      // Entrenos
+      async workouts(from, to) {
+        return ok(await sb.from('entrenos').select('*').gte('fecha', from).lte('fecha', to).order('fecha').order('hora', { nullsFirst: true }))
+          .map((w) => Object.assign(w, { hora: t5(w.hora) }));
+      },
+      async saveWorkout(w) {
+        const row = cleanWorkout(w);
+        return w.id ? ok(await sb.from('entrenos').update(row).eq('id', w.id).select().single()) : ok(await sb.from('entrenos').insert(row).select().single());
+      },
+      async deleteWorkout(id) { ok(await sb.from('entrenos').delete().eq('id', id)); },
     };
   }
 
@@ -37,9 +78,27 @@
   function demoApi() {
     const KEY = 'ne_demo_data';
     const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } };
-    const save = (d) => localStorage.setItem(KEY, JSON.stringify(d));
+    const save = () => localStorage.setItem(KEY, JSON.stringify(d));
+    const uid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const iso = (dt) => dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
     let d = load();
-    if (!d) { d = { perfil: { user_id: 'demo', nombre: 'Álex (demo)', altura_cm: 178, fecha_nacimiento: '1995-05-10', objetivo: 'ganar' } }; save(d); }
+    if (!d) d = { perfil: { user_id: 'demo', nombre: 'Álex (demo)', altura_cm: 178, fecha_nacimiento: '1995-05-10', objetivo: 'ganar' } };
+    if (!d.deportes) {
+      d.deportes = DEFAULT_SPORTS.map((s, i) => Object.assign({ id: uid(), orden: i, activo: true }, s));
+      // Unos entrenos de ejemplo en la semana actual
+      const now = new Date(); const mon = new Date(now); mon.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+      const day = (n) => { const x = new Date(mon); x.setDate(mon.getDate() + n); return iso(x); };
+      const sp = (name) => d.deportes.find((s) => s.nombre === name).id;
+      d.entrenos = [
+        { fecha: day(0), hora: '07:30', deporte_id: sp('CrossFit'), duracion_min: 60, intensidad: 8, notas: 'WOD + fuerza' },
+        { fecha: day(1), hora: '19:00', deporte_id: sp('Grappling'), duracion_min: 90, intensidad: 7 },
+        { fecha: day(2), hora: '08:00', deporte_id: sp('Correr'), duracion_min: 35, intensidad: 6, distancia_km: 6.2 },
+        { fecha: day(2), hora: '19:30', deporte_id: sp('Halterofilia'), duracion_min: 75, intensidad: 8 },
+        { fecha: day(4), hora: '18:00', deporte_id: sp('Gym'), duracion_min: 60, intensidad: 7 },
+        { fecha: day(5), hora: '10:00', deporte_id: sp('Bici'), duracion_min: 120, intensidad: 5, distancia_km: 48 },
+      ].map((w) => Object.assign({ id: uid() }, w));
+    }
+    save();
     return {
       demo: true,
       configured,
@@ -47,7 +106,26 @@
       async signIn() {},
       async signOut() { localStorage.removeItem(MODE_KEY); },
       async getProfile() { return Object.assign({ email: 'demo@demo' }, d.perfil); },
-      async saveProfile(p) { d.perfil = Object.assign({}, d.perfil, p); save(d); return d.perfil; },
+      async saveProfile(p) { d.perfil = Object.assign({}, d.perfil, p); save(); return d.perfil; },
+      async sports() { return d.deportes.slice().sort((a, b) => a.orden - b.orden); },
+      async saveSport(s) {
+        if (s.id) { const x = d.deportes.find((y) => y.id === s.id); Object.assign(x, s); save(); return x; }
+        const x = Object.assign({ id: uid(), activo: true }, s); d.deportes.push(x); save(); return x;
+      },
+      async deleteSport(id) {
+        if (d.entrenos.some((w) => w.deporte_id === id)) throw new Error('Tiene entrenos apuntados: desactívalo en vez de borrarlo');
+        d.deportes = d.deportes.filter((s) => s.id !== id); save();
+      },
+      async workouts(from, to) {
+        return d.entrenos.filter((w) => w.fecha >= from && w.fecha <= to)
+          .sort((a, b) => (a.fecha + (a.hora || '')).localeCompare(b.fecha + (b.hora || ''))).map((w) => Object.assign({}, w));
+      },
+      async saveWorkout(w) {
+        const row = cleanWorkout(w);
+        if (w.id) { const x = d.entrenos.find((y) => y.id === w.id); Object.assign(x, row); save(); return x; }
+        const x = Object.assign({ id: uid() }, row); d.entrenos.push(x); save(); return x;
+      },
+      async deleteWorkout(id) { d.entrenos = d.entrenos.filter((w) => w.id !== id); save(); },
       reset() { localStorage.removeItem(KEY); },
     };
   }

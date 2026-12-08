@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '1.1 · fase 1';
+  const VERSION = '2.0 · fase 2';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -135,14 +135,177 @@
   const soon = (ic, title, text, fase) => `<div class="empty-state"><div class="ic">${ic}</div><h3 style="color:#fff;margin-bottom:6px">${title}</h3><p style="margin:0 0 10px">${text}</p><span class="badge">Llega en la fase ${fase}</span></div>`;
   const demoBanner = () => API.demo ? `<div class="demo-banner"><b>Modo demo.</b> Los datos de prueba se guardan solo en este navegador y no tocan tus datos reales.</div>` : '';
 
-  function viewCalendar(main) {
-    main.innerHTML = demoBanner() + soon(I.cal, 'Calendario de entrenos', 'Vista por semana y por día para apuntar qué entrenas: CrossFit, grappling, halterofilia, gym, bici, correr…', 2);
-  }
   function viewChallenges(main) {
     main.innerHTML = demoBanner() + soon(I.reto, 'Retos', 'Por ejemplo, flexiones: apunta cada día cuántas haces y mira tu gráfica de progreso.', 4);
   }
   function viewLibrary(main) {
     main.innerHTML = demoBanner() + soon(I.bib, 'Biblioteca de ejercicios', 'Unos 1.470 ejercicios con vídeo, buscador y hashtags combinables como #tobillo #pliometria.', 5);
+  }
+
+  // ---------------------------------------------------------------- FECHAS
+  const pad = (n) => String(n).padStart(2, '0');
+  const iso = (dt) => dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
+  const parse = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+  const today = () => iso(new Date());
+  const addDays = (s, n) => { const x = parse(s); x.setDate(x.getDate() + n); return iso(x); };
+  const weekday = (s) => ((parse(s).getDay() + 6) % 7) + 1; // 1 = lunes
+  const monday = (s) => addDays(s, 1 - weekday(s));
+  const DAYS = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+  const DAYS_S = ['', 'L', 'M', 'X', 'J', 'V', 'S', 'D'];
+  const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const fmtShort = (s) => { const x = parse(s); return x.getDate() + ' ' + MONTHS[x.getMonth()]; };
+  const fmtLong = (s) => DAYS[weekday(s)] + ' ' + fmtShort(s);
+  const hm = (min) => { min = Math.round(min || 0); const h = Math.floor(min / 60), m = min % 60; return h ? h + ' h' + (m ? ' ' + m + ' min' : '') : m + ' min'; };
+
+  const hmShort = (min) => { min = Math.round(min || 0); const h = Math.floor(min / 60), m = min % 60; return h ? h + 'h' + (m ? ' ' + m + 'm' : '') : m + 'm'; };
+
+  // ---------------------------------------------------------------- CALENDARIO
+  const CAL = { date: today(), range: localStorage.getItem('ne_cal_range') || 'week' };
+  let SPORTS = [];
+  const sportById = (id) => SPORTS.find((s) => s.id === id) || { nombre: '¿?', color: '#555' };
+  const abbr = (n) => n.length <= 4 ? n : n.slice(0, 3);
+
+  async function viewCalendar(main) {
+    const range = CAL.range, mon = monday(CAL.date), sun = addDays(mon, 6);
+    let list = [];
+    try { SPORTS = await API.sports(); list = await API.workouts(mon, sun); } catch (e) { fail(e); }
+    const byDay = {}; list.forEach((w) => (byDay[w.fecha] = byDay[w.fecha] || []).push(w));
+    const dates = Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+    const label = range === 'week' ? `${fmtShort(mon)} – ${fmtShort(sun)}` : fmtLong(CAL.date);
+    let body;
+    if (range === 'week') {
+      body = `<div class="cal-week">${dates.map((d) => `<button class="h ${d === today() ? 'today' : ''} ${d === CAL.date ? 'sel' : ''}" data-day="${d}"><small>${DAYS_S[weekday(d)]}</small>${parse(d).getDate()}</button>`).join('')}
+        ${dates.map((d) => `<div class="col" data-add="${d}">${(byDay[d] || []).map((w) => { const s = sportById(w.deporte_id); return `<button class="blk" data-w="${w.id}" style="--c:${esc(s.color)}"><b>${esc(abbr(s.nombre))}</b>${w.duracion_min ? `<span>${w.duracion_min}'</span>` : ''}</button>`; }).join('')}</div>`).join('')}</div>
+        ${weekSummary(list)}`;
+    } else {
+      const day = byDay[CAL.date] || [];
+      body = dayChips(dates) + (day.length ? `<div class="wlist">${day.map(workoutCard).join('')}</div>`
+        : `<div class="empty-state" style="margin-top:12px">Sin entrenos este día.<br><span class="small">Pulsa «＋ Añadir» para apuntar uno.</span></div>`);
+    }
+    main.innerHTML = demoBanner() + `
+      <div class="toolbar"><div class="seg" id="rng"><button data-r="day" class="${range === 'day' ? 'on' : ''}">Día</button><button data-r="week" class="${range === 'week' ? 'on' : ''}">Semana</button></div>
+        <button class="btn sm primary" id="add">＋ Añadir</button></div>
+      <div class="weeknav"><button class="icon-btn" data-nav="-1" aria-label="Anterior">‹</button><span class="label">${label}</span><button class="icon-btn" data-nav="1" aria-label="Siguiente">›</button></div>
+      ${CAL.date !== today() ? '<button class="btn sm ghost block" id="hoy" style="margin-bottom:10px">Ir a hoy</button>' : ''}
+      ${body}`;
+    const rerender = () => viewCalendar(main);
+    on(main, '#rng button', 'click', (b) => { CAL.range = b.dataset.r; localStorage.setItem('ne_cal_range', CAL.range); rerender(); });
+    on(main, '[data-nav]', 'click', (b) => { CAL.date = addDays(CAL.date, (range === 'week' ? 7 : 1) * +b.dataset.nav); rerender(); });
+    on(main, '[data-day]', 'click', (b) => { CAL.date = b.dataset.day; if (range === 'week') { CAL.range = 'day'; localStorage.setItem('ne_cal_range', 'day'); } rerender(); });
+    on(main, '[data-w]', 'click', (b) => workoutSheet(list.find((w) => w.id === b.dataset.w), rerender));
+    on(main, '.col[data-add]', 'click', (el) => { if (!el.children.length) { CAL.date = el.dataset.add; workoutSheet({ fecha: el.dataset.add }, rerender); } });
+    main.querySelector('#add').onclick = () => workoutSheet({ fecha: CAL.date }, rerender);
+    const h = main.querySelector('#hoy'); if (h) h.onclick = () => { CAL.date = today(); rerender(); };
+  }
+
+  function dayChips(dates) {
+    return `<div class="daychips">${dates.map((d) => `<button data-day="${d}" class="${d === CAL.date ? 'on' : ''} ${d === today() ? 'today' : ''}"><small>${DAYS_S[weekday(d)]}</small>${parse(d).getDate()}</button>`).join('')}</div>`;
+  }
+
+  function workoutCard(w) {
+    const s = sportById(w.deporte_id);
+    const bits = [w.hora, w.duracion_min ? hm(w.duracion_min) : null, w.distancia_km ? (+w.distancia_km).toString().replace('.', ',') + ' km' : null, w.intensidad ? 'Intensidad ' + w.intensidad + '/10' : null].filter(Boolean);
+    return `<button class="wcard" data-w="${w.id}" style="--c:${esc(s.color)}"><span class="bar"></span><span class="grow"><b>${esc(s.nombre)}</b>
+      <span class="muted small">${esc(bits.join(' · ')) || 'Sin detalles'}</span>${w.notas ? `<span class="small note">${esc(w.notas)}</span>` : ''}</span><span class="chev">${I.chev}</span></button>`;
+  }
+
+  function weekSummary(list) {
+    if (!list.length) return '<div class="empty-state" style="margin-top:14px">Sin entrenos esta semana.<br><span class="small">Toca un día vacío o «＋ Añadir» para apuntar uno.</span></div>';
+    const total = list.reduce((a, w) => a + (w.duracion_min || 0), 0);
+    const days = new Set(list.map((w) => w.fecha)).size;
+    const by = {}; list.forEach((w) => { const x = (by[w.deporte_id] = by[w.deporte_id] || { n: 0, min: 0 }); x.n++; x.min += w.duracion_min || 0; });
+    return `<div class="section-title">Resumen de la semana</div>
+      <div class="stat-row" style="margin-top:0"><div class="stat"><b>${list.length}</b><span>entrenos</span></div><div class="stat"><b>${days}</b><span>días</span></div><div class="stat"><b>${esc(hmShort(total))}</b><span>en total</span></div></div>
+      <div class="sumlist">${Object.entries(by).sort((a, b) => b[1].min - a[1].min).map(([id, x]) => { const s = sportById(id); return `<div class="sumrow"><i style="background:${esc(s.color)}"></i><span class="grow">${esc(s.nombre)}</span><span class="muted small">${x.n} · ${esc(hm(x.min))}</span></div>`; }).join('')}</div>`;
+  }
+
+  function workoutSheet(w, done) {
+    w = Object.assign({}, w);
+    const opts = SPORTS.filter((s) => s.activo || s.id === w.deporte_id);
+    if (!w.deporte_id && opts[0]) w.deporte_id = null;
+    sheet(`<h2>${w.id ? 'Editar entreno' : 'Nuevo entreno'}</h2><form id="f">
+      <div class="field"><span>Deporte</span><div class="sportpick">${opts.map((s) => `<button type="button" data-s="${s.id}" class="${s.id === w.deporte_id ? 'on' : ''}" style="--c:${esc(s.color)}">${esc(s.nombre)}</button>`).join('')}</div></div>
+      <div class="grid2">
+        <label class="field"><span>Fecha</span><input type="date" id="fecha" value="${esc(w.fecha)}" required></label>
+        <label class="field"><span>Hora (opcional)</span><input type="time" id="hora" value="${esc(w.hora || '')}"></label>
+        <label class="field"><span>Duración (min)</span><input type="number" id="dur" inputmode="numeric" min="1" max="1440" value="${esc(w.duracion_min || '')}"></label>
+        <label class="field"><span>Distancia (km)</span><input type="number" id="km" inputmode="decimal" step="0.01" min="0" value="${esc(w.distancia_km || '')}"></label>
+      </div>
+      <div class="field"><span>Intensidad <b id="ival">${w.intensidad ? w.intensidad + '/10' : '—'}</b></span><div class="intens">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<button type="button" data-i="${n}" class="${n === w.intensidad ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+      <label class="field"><span>Notas</span><textarea id="notas" rows="3" maxlength="1000">${esc(w.notas || '')}</textarea></label>
+      <button class="btn primary block" id="save">Guardar</button>
+      ${w.id ? '<button type="button" class="btn danger block" id="del" style="margin-top:8px">Borrar entreno</button>' : ''}
+    </form>`, (s) => {
+      on(s, '.sportpick button', 'click', (b) => { w.deporte_id = b.dataset.s; s.querySelectorAll('.sportpick button').forEach((x) => x.classList.toggle('on', x === b)); });
+      on(s, '.intens button', 'click', (b) => {
+        const n = +b.dataset.i; w.intensidad = w.intensidad === n ? null : n;
+        s.querySelectorAll('.intens button').forEach((x) => x.classList.toggle('on', +x.dataset.i === w.intensidad));
+        s.querySelector('#ival').textContent = w.intensidad ? w.intensidad + '/10' : '—';
+      });
+      s.querySelector('#f').onsubmit = async (e) => {
+        e.preventDefault();
+        if (!w.deporte_id) return toast('Elige un deporte', true);
+        const b = s.querySelector('#save'); b.disabled = true;
+        try {
+          await API.saveWorkout(Object.assign(w, { fecha: s.querySelector('#fecha').value, hora: s.querySelector('#hora').value || null,
+            duracion_min: +s.querySelector('#dur').value || null, distancia_km: +s.querySelector('#km').value || null, notas: s.querySelector('#notas').value.trim() || null }));
+          CAL.date = w.fecha; closeSheet(); toast('Entreno guardado'); done();
+        } catch (err) { fail(err); b.disabled = false; }
+      };
+      const del = s.querySelector('#del');
+      if (del) del.onclick = () => confirmSheet('¿Borrar este entreno?', 'No se puede deshacer.', 'Borrar', async () => { await API.deleteWorkout(w.id); toast('Entreno borrado'); done(); });
+    });
+  }
+
+  function confirmSheet(title, text, okLabel, action) {
+    sheet(`<h2>${esc(title)}</h2><p class="muted">${esc(text)}</p><div class="row"><button class="btn grow" id="no">Cancelar</button><button class="btn danger grow" id="yes">${esc(okLabel)}</button></div>`, (s) => {
+      s.querySelector('#no').onclick = closeSheet;
+      s.querySelector('#yes').onclick = async () => { try { await action(); closeSheet(); } catch (e) { fail(e); } };
+    });
+  }
+
+  // ---------------------------------------------------------------- DEPORTES (Ajustes)
+  const PALETTE = ['#ff3b6b', '#f97316', '#f5b700', '#22c55e', '#06b6d4', '#3b82f6', '#8b3dff', '#d946ef', '#ec4899', '#9ca3af', '#ffffff', '#a3e635'];
+  async function sportsSection(box) {
+    try { SPORTS = await API.sports(); } catch (e) { fail(e); }
+    box.innerHTML = SPORTS.map((s) => `<button class="list-item" data-sp="${s.id}"><i class="dot" style="background:${esc(s.color)}"></i><span class="grow">${esc(s.nombre)}${s.activo ? '' : ' <span class="muted small">(oculto)</span>'}</span><span class="chev">${I.chev}</span></button>`).join('')
+      + '<button class="btn block" id="addsp">＋ Añadir deporte</button>';
+    on(box, '[data-sp]', 'click', (b) => sportSheet(SPORTS.find((s) => s.id === b.dataset.sp), () => sportsSection(box)));
+    box.querySelector('#addsp').onclick = () => sportSheet({ nombre: '', color: PALETTE[6], activo: true, orden: SPORTS.length }, () => sportsSection(box));
+  }
+
+  function sportSheet(sp, done) {
+    sp = Object.assign({}, sp);
+    const idx = SPORTS.findIndex((s) => s.id === sp.id);
+    sheet(`<h2>${sp.id ? 'Editar deporte' : 'Nuevo deporte'}</h2><form id="f">
+      <label class="field"><span>Nombre</span><input id="nombre" maxlength="40" value="${esc(sp.nombre)}" required></label>
+      <div class="field"><span>Color</span><div class="swatches">${PALETTE.map((c) => `<button type="button" data-c="${c}" class="${c === sp.color ? 'on' : ''}" style="background:${c}" aria-label="${c}"></button>`).join('')}<label class="custom" title="Otro color"><input type="color" id="cc" value="${esc(sp.color)}">+</label></div></div>
+      ${sp.id ? `<label class="check"><input type="checkbox" id="activo" ${sp.activo ? 'checked' : ''}> Mostrar al apuntar entrenos</label>
+      <div class="row" style="margin:10px 0"><button type="button" class="btn sm grow" id="up" ${idx <= 0 ? 'disabled' : ''}>↑ Subir</button><button type="button" class="btn sm grow" id="down" ${idx >= SPORTS.length - 1 ? 'disabled' : ''}>↓ Bajar</button></div>` : ''}
+      <button class="btn primary block" id="save">Guardar</button>
+      ${sp.id ? '<button type="button" class="btn danger block" id="del" style="margin-top:8px">Borrar deporte</button>' : ''}</form>`, (s) => {
+      const pick = (c) => { sp.color = c; s.querySelectorAll('.swatches button').forEach((x) => x.classList.toggle('on', x.dataset.c === c)); };
+      on(s, '.swatches button', 'click', (b) => pick(b.dataset.c));
+      s.querySelector('#cc').oninput = (e) => pick(e.target.value);
+      const move = async (dir) => {
+        const other = SPORTS[idx + dir]; if (!other) return;
+        try { await API.saveSport(Object.assign({}, other, { orden: idx })); await API.saveSport(Object.assign({}, SPORTS[idx], { orden: idx + dir }));
+          // Normaliza el orden del resto
+          await Promise.all(SPORTS.map((x, i) => (i !== idx && i !== idx + dir && x.orden !== i) ? API.saveSport(Object.assign({}, x, { orden: i })) : null));
+          closeSheet(); done(); } catch (e) { fail(e); }
+      };
+      if (s.querySelector('#up')) { s.querySelector('#up').onclick = () => move(-1); s.querySelector('#down').onclick = () => move(1); }
+      s.querySelector('#f').onsubmit = async (e) => {
+        e.preventDefault(); const b = s.querySelector('#save'); b.disabled = true;
+        try {
+          sp.nombre = s.querySelector('#nombre').value.trim();
+          if (s.querySelector('#activo')) sp.activo = s.querySelector('#activo').checked;
+          await API.saveSport(sp); closeSheet(); toast('Deporte guardado'); done();
+        } catch (err) { fail(err); b.disabled = false; }
+      };
+      const del = s.querySelector('#del');
+      if (del) del.onclick = () => confirmSheet('¿Borrar ' + sp.nombre + '?', 'Si ya tiene entrenos apuntados no se puede borrar: desmarca «Mostrar al apuntar entrenos» para ocultarlo.', 'Borrar', async () => { await API.deleteSport(sp.id); toast('Deporte borrado'); done(); });
+    });
   }
 
   // ---------------------------------------------------------------- PERFIL
@@ -194,7 +357,7 @@
       <button class="list-item" id="pin"><span class="grow"><b>${hasPin ? 'Cambiar PIN' : 'Activar PIN'}</b><br><span class="muted small">${hasPin ? 'La app pide el PIN al abrirla' : 'Pide un PIN de 4 cifras al abrir la app'}</span></span><span class="chev">${I.chev}</span></button>
       ${hasPin ? '<button class="list-item" id="nopin"><span class="grow"><b>Quitar PIN</b></span><span class="chev">' + I.chev + '</span></button>' : ''}
       <div class="section-title">Deportes</div>
-      <div class="card muted small">Aquí podrás añadir y editar deportes y sus colores (fase 2).</div>
+      <div id="sports"></div>
       <div class="section-title">Modo demo</div>
       ${API.demo
         ? (API.configured ? '<button class="btn block" id="exitdemo">Salir del modo demo</button>' : '<div class="card muted small">La app aún no está conectada a Supabase, así que funciona solo en modo demo.</div>') + '<button class="btn ghost block" id="resetdemo" style="margin-top:8px">Borrar datos de prueba</button>'
@@ -202,6 +365,7 @@
       ${!API.demo ? '<div class="section-title">Sesión</div><button class="btn danger block" id="logout">Cerrar sesión</button>' : ''}
       <p class="muted small" style="text-align:center;margin-top:24px">Nutri Entreno · v${VERSION}</p>`;
     const q = (s) => main.querySelector(s);
+    sportsSection(q('#sports'));
     q('#pin').onclick = () => pinSetupSheet(() => viewSettings(main));
     if (q('#nopin')) q('#nopin').onclick = () => { localStorage.removeItem(PIN_KEY); toast('PIN quitado'); viewSettings(main); };
     if (q('#exitdemo')) q('#exitdemo').onclick = () => API.exitDemo();
