@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '5.0 · fase 5';
+  const VERSION = '6.0 · fase 6';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -202,6 +202,7 @@
         ${periodSummary(list, 'de la semana', logs)}`;
     } else {
       const day = byDay[CAL.date] || [], dl = logsDay[CAL.date] || [];
+      DAYSETS = {}; try { (await API.setsFor(day.map((w) => w.id))).forEach((x) => (DAYSETS[x.entreno_id] = DAYSETS[x.entreno_id] || []).push(x)); } catch (e) { /* sin tabla de series todavía */ }
       body = dayChips(dates) + (day.length || dl.length ? `<div class="wlist">${day.map(workoutCard).join('')}${dl.map(logCard).join('')}</div>`
         : `<div class="empty-state" style="margin-top:12px">Sin entrenos este día.<br><span class="small">Pulsa «＋ Añadir» para apuntar uno.</span></div>`);
     }
@@ -275,7 +276,7 @@
     const s = sportById(w.deporte_id);
     const bits = [w.hora, w.duracion_min ? hm(w.duracion_min) : null, w.distancia_km ? (+w.distancia_km).toString().replace('.', ',') + ' km' : null, w.intensidad ? 'Intensidad ' + w.intensidad + '/10' : null].filter(Boolean);
     return `<button class="wcard" data-w="${w.id}" style="--c:${esc(s.color)}"><span class="bar"></span><span class="grow"><b>${esc(s.nombre)}</b>
-      <span class="muted small">${esc(bits.join(' · ')) || 'Sin detalles'}</span>${w.notas ? `<span class="small note">${esc(w.notas)}</span>` : ''}</span><span class="chev">${I.chev}</span></button>`;
+      <span class="muted small">${esc(bits.join(' · ')) || 'Sin detalles'}</span>${exSummary(w.id)}${w.notas ? `<span class="small note">${esc(w.notas)}</span>` : ''}</span><span class="chev">${I.chev}</span></button>`;
   }
 
   function periodSummary(list, what, logs) {
@@ -305,10 +306,12 @@
         <label class="field"><span>Distancia (km)</span><input type="text" id="km" inputmode="decimal" autocomplete="off" pattern="[0-9]+([.,][0-9]+)?" value="${w.distancia_km ? esc(String(w.distancia_km).replace('.', ',')) : ''}"></label>
       </div>
       <div class="field"><span>Intensidad <b id="ival">${w.intensidad ? w.intensidad + '/10' : '—'}</b></span><div class="intens">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<button type="button" data-i="${n}" class="${n === w.intensidad ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+      <div class="field"><span>Ejercicios y series</span><div id="exbox"><div class="muted small">Cargando…</div></div></div>
       <label class="field"><span>Notas</span><textarea id="notas" rows="3" maxlength="1000">${esc(w.notas || '')}</textarea></label>
       <button class="btn primary block" id="save">Guardar</button>
       ${w.id ? '<button type="button" class="btn danger block" id="del" style="margin-top:8px">Borrar entreno</button>' : ''}
     </form>`, (s) => {
+      const exs = exerciseEditor(s.querySelector('#exbox'), w, () => s.querySelector('#fecha').value);
       on(s, '.sportpick button', 'click', (b) => { w.deporte_id = b.dataset.s; s.querySelectorAll('.sportpick button').forEach((x) => x.classList.toggle('on', x === b)); });
       on(s, '.intens button', 'click', (b) => {
         const n = +b.dataset.i; w.intensidad = w.intensidad === n ? null : n;
@@ -320,14 +323,114 @@
         if (!w.deporte_id) return toast('Elige un deporte', true);
         const b = s.querySelector('#save'); b.disabled = true;
         try {
-          await API.saveWorkout(Object.assign(w, { fecha: s.querySelector('#fecha').value, hora: s.querySelector('#hora').value || null,
+          const saved = await API.saveWorkout(Object.assign(w, { fecha: s.querySelector('#fecha').value, hora: s.querySelector('#hora').value || null,
             duracion_min: +s.querySelector('#dur').value || null, distancia_km: +s.querySelector('#km').value.replace(',', '.') || null, notas: s.querySelector('#notas').value.trim() || null }));
+          w.id = w.id || (saved && saved.id);
+          if (exs.ready()) await API.replaceSets(w.id, exs.rows());
           CAL.date = w.fecha; closeSheet(); toast('Entreno guardado'); done();
         } catch (err) { fail(err); b.disabled = false; }
       };
       const del = s.querySelector('#del');
       if (del) del.onclick = () => confirmSheet('¿Borrar este entreno?', 'No se puede deshacer.', 'Borrar', async () => { await API.deleteWorkout(w.id); toast('Entreno borrado'); done(); });
     });
+  }
+
+  // ---------------------------------------------------------------- EJERCICIOS Y SERIES DEL ENTRENO
+  let DAYSETS = {};
+  function exSummary(id) {
+    const rows = DAYSETS[id]; if (!rows || !rows.length) return '';
+    const names = [...new Set(rows.map((x) => x.ejercicio_nombre))];
+    return `<span class="small exsum">🏋 ${names.length} ${names.length === 1 ? 'ejercicio' : 'ejercicios'} · ${rows.length} ${rows.length === 1 ? 'serie' : 'series'}<br><span class="muted">${esc(names.slice(0, 3).join(', '))}${names.length > 3 ? '…' : ''}</span></span>`;
+  }
+  const dec = (v) => (v == null || v === '' ? '' : String(v).replace('.', ','));
+  const toNum = (v) => { v = String(v || '').trim().replace(',', '.'); return v === '' || isNaN(+v) ? null : +v; };
+  const setTxt = (x) => (x.kg != null ? dec(x.kg) + ' kg' : '') + (x.kg != null && x.reps != null ? ' × ' : '') + (x.reps != null ? x.reps : '') + (x.rpe ? ' @' + dec(x.rpe) : '') || '—';
+
+  // Editor de ejercicios dentro de la ficha del entreno. Devuelve { ready, rows }.
+  function exerciseEditor(box, w, getFecha) {
+    let list = [], ready = false;
+    const paint = () => {
+      box.innerHTML = list.map((e, i) => `<div class="exb" data-e="${i}">
+        <div class="exh"><b class="grow">${esc(e.ejercicio_nombre)}</b>${e.video ? `<a class="yt sm" href="${esc(e.video)}" target="_blank" rel="noopener" aria-label="Vídeo">${YT}</a>` : ''}<button type="button" class="icon-btn sm" data-rm="${i}" aria-label="Quitar ejercicio">✕</button></div>
+        ${e.last ? `<div class="last small"><span class="muted">Última vez (${esc(fmtShort(e.last.fecha))}):</span> ${esc(e.last.sets.map(setTxt).join(' · '))} <button type="button" class="link" data-copy="${i}">Copiar</button></div>` : ''}
+        <div class="setrow head"><span>#</span><span>kg</span><span>reps</span><span>RPE</span><span></span></div>
+        ${e.sets.map((x, j) => `<div class="setrow"><span class="n">${j + 1}</span>
+          <input type="text" inputmode="decimal" autocomplete="off" data-f="kg" data-j="${j}" value="${esc(dec(x.kg))}" aria-label="kg serie ${j + 1}">
+          <input type="text" inputmode="numeric" autocomplete="off" data-f="reps" data-j="${j}" value="${esc(x.reps == null ? '' : x.reps)}" aria-label="reps serie ${j + 1}">
+          <input type="text" inputmode="decimal" autocomplete="off" data-f="rpe" data-j="${j}" value="${esc(dec(x.rpe))}" aria-label="RPE serie ${j + 1}">
+          <button type="button" class="icon-btn sm" data-rs="${j}" aria-label="Quitar serie">−</button></div>`).join('')}
+        <button type="button" class="btn sm ghost block" data-adds="${i}">＋ Serie</button></div>`).join('')
+        + `<button type="button" class="btn sm block" id="addex">＋ Añadir ejercicio</button>`;
+    };
+    const loadLast = async (e) => { try { e.last = await API.lastSets(e.ejercicio_id, e.ejercicio_nombre, getFecha() || today()); } catch (err) { e.last = null; } };
+    box.addEventListener('input', (ev) => {
+      const t = ev.target, b = t.closest('.exb'); if (!b || !t.dataset.f) return;
+      list[+b.dataset.e].sets[+t.dataset.j][t.dataset.f] = t.value;
+    });
+    box.addEventListener('click', async (ev) => {
+      const t = ev.target.closest('button'); if (!t) return;
+      const b = t.closest('.exb'), e = b ? list[+b.dataset.e] : null;
+      if (t.id === 'addex') return exercisePicker(async (pick) => { const ne = Object.assign(pick, { sets: [{}] }); list.push(ne); paint(); await loadLast(ne); paint(); });
+      if (t.dataset.rm != null) { list.splice(+t.dataset.rm, 1); paint(); }
+      else if (t.dataset.rs != null) { e.sets.splice(+t.dataset.rs, 1); if (!e.sets.length) e.sets.push({}); paint(); }
+      else if (t.dataset.adds != null) { const l = e.sets[e.sets.length - 1] || {}; e.sets.push({ kg: l.kg, reps: l.reps }); paint(); }
+      else if (t.dataset.copy != null) { e.sets = e.last.sets.map((x) => ({ kg: x.kg, reps: x.reps, rpe: x.rpe })); paint(); }
+    });
+    (async () => {
+      try {
+        const rows = w.id ? await API.setsFor([w.id]) : [];
+        rows.forEach((x) => {
+          let e = list.find((y) => y.orden === x.orden && y.ejercicio_nombre === x.ejercicio_nombre);
+          if (!e) { const lib = (BIB.list || []).find((y) => y.id === x.ejercicio_id); list.push((e = { ejercicio_id: x.ejercicio_id, ejercicio_nombre: x.ejercicio_nombre, orden: x.orden, video: lib && lib.video, sets: [] })); }
+          e.sets.push({ kg: x.kg, reps: x.reps, rpe: x.rpe });
+        });
+        ready = true; paint();
+        await Promise.all(list.map(loadLast)); paint();
+      } catch (err) { box.innerHTML = '<div class="muted small">Las series aún no están disponibles (falta ejecutar 06_series.sql).</div>'; }
+    })();
+    return {
+      ready: () => ready,
+      rows: () => {
+        const out = [];
+        list.forEach((e, i) => {
+          const sets = e.sets.map((x) => ({ kg: toNum(x.kg), reps: toNum(x.reps) == null ? null : Math.round(toNum(x.reps)), rpe: toNum(x.rpe) })).filter((x) => x.kg != null || x.reps != null || x.rpe != null);
+          (sets.length ? sets : [{}]).forEach((x, j) => out.push(Object.assign({ ejercicio_id: e.ejercicio_id || null, ejercicio_nombre: e.ejercicio_nombre, orden: i, serie: j + 1 }, x)));
+        });
+        return out;
+      },
+    };
+  }
+
+  // Selector de ejercicio (se abre encima de la ficha del entreno)
+  async function exercisePicker(onPick) {
+    const root = document.createElement('div'); document.body.appendChild(root);
+    const close = () => root.remove();
+    root.innerHTML = `<div class="sheet-back top"><div class="sheet"><div class="exh"><h2 class="grow" style="margin:0">Añadir ejercicio</h2><button type="button" class="icon-btn" id="x" aria-label="Cerrar">✕</button></div>
+      <input id="q" type="search" placeholder="Busca por nombre o #hashtag" autocomplete="off" style="margin:12px 0 8px">
+      <div id="res" class="picklist"><div class="muted small">Cargando biblioteca…</div></div></div></div>`;
+    const back = root.firstChild; back.addEventListener('click', (e) => { if (e.target === back) close(); });
+    root.querySelector('#x').onclick = close;
+    if (!BIB.list) { try { BIB.list = await API.exercises(); } catch (e) { BIB.list = []; } }
+    const q = root.querySelector('#q'), res = root.querySelector('#res');
+    const draw = () => {
+      const { tags, words } = parseQuery(q.value);
+      let found = BIB.list.filter((e) => { const et = (e.tags || []).map(norm), n = norm(e.nombre);
+        return tags.every((t, i) => et.some((x) => x === t || (i === tags.length - 1 && x.startsWith(t)))) && words.every((w) => n.includes(w) || et.includes(w)); });
+      if (!q.value.trim()) found = found.filter((e) => e.favorito).concat(found.filter((e) => !e.favorito));
+      const free = q.value.trim().replace(/#\S*/g, '').trim();
+      res.innerHTML = found.slice(0, 40).map((e) => `<button type="button" class="list-item" data-id="${e.id}">${e.favorito ? '★ ' : ''}<span class="grow">${esc(e.nombre)}<br><span class="muted small">${esc((e.tags || []).slice(0, 4).map((t) => '#' + t).join(' '))}</span></span>${e.video ? '<span class="muted small">▶</span>' : ''}</button>`).join('')
+        + (free && !BIB.list.some((e) => norm(e.nombre) === norm(free)) ? `<button type="button" class="list-item" data-free="1"><span class="grow">＋ Usar «${esc(free)}»<br><span class="muted small">Ejercicio libre, sin guardarlo en la biblioteca</span></span></button>` : '')
+        + (!found.length && !free ? '<div class="muted small">Sin resultados.</div>' : '')
+        + (found.length > 40 ? `<div class="muted small" style="padding:8px 0">${found.length - 40} más: afina la búsqueda.</div>` : '');
+    };
+    q.oninput = draw; draw();
+    res.addEventListener('click', (ev) => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if (b.dataset.free) { onPick({ ejercicio_id: null, ejercicio_nombre: q.value.trim().replace(/#\S*/g, '').trim().slice(0, 160) }); }
+      else { const e = BIB.list.find((x) => x.id === b.dataset.id); onPick({ ejercicio_id: e.id, ejercicio_nombre: e.nombre.slice(0, 160), video: e.video }); }
+      close();
+    });
+    setTimeout(() => q.focus(), 50);
   }
 
   function confirmSheet(title, text, okLabel, action) {

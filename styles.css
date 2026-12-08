@@ -226,3 +226,24 @@ details[open] summary { color: #fff; }
 .plio { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px; margin-bottom: 12px; font-size: 14px; }
 .plio p { margin: 8px 0; }
 .ytbtn, .yt { text-decoration: none; }
+
+/* ---------- Fase 6: ejercicios y series dentro del entreno ---------- */
+.sheet-back.top { z-index: 40; }
+.sheet-back.top .sheet { max-height: 85dvh; }
+.sheet-back.top input[type=search] { width: 100%; min-height: 46px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 16px; }
+.picklist { display: flex; flex-direction: column; gap: 6px; }
+.picklist .list-item { min-height: 52px; }
+.picklist .list-item .grow { min-width: 0; overflow-wrap: anywhere; }
+#exbox { display: flex; flex-direction: column; gap: 10px; }
+.exb { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.exh { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.exh b { min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
+.icon-btn.sm { width: 32px; height: 32px; font-size: 16px; border-radius: 10px; }
+.yt.sm { width: 32px; height: 32px; }
+.exb .last { color: var(--text); line-height: 1.35; overflow-wrap: anywhere; }
+.link { background: none; border: 0; color: var(--accent-2); font-weight: 600; padding: 0 2px; font-size: inherit; text-decoration: underline; }
+.setrow { display: grid; grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 32px; gap: 6px; align-items: center; }
+.setrow.head span { font-size: 11px; color: var(--muted); text-align: center; }
+.setrow .n { text-align: center; color: var(--muted); font-size: 13px; }
+.field .setrow input { min-height: 38px; padding: 6px 4px; text-align: center; border-radius: 10px; min-width: 0; }
+.exsum { display: block; margin-top: 3px; color: var(--accent-2); line-height: 1.35; }

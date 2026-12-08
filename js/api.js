@@ -35,6 +35,10 @@
     favorito: !!e.favorito, notas: e.notas || null,
   });
 
+  const numS = (x) => Object.assign(x, { kg: x.kg == null ? null : +x.kg, rpe: x.rpe == null ? null : +x.rpe });
+  const cleanSet = (entrenoId, x) => ({ entreno_id: entrenoId, ejercicio_id: x.ejercicio_id || null, ejercicio_nombre: x.ejercicio_nombre, orden: x.orden || 0, serie: x.serie || 1,
+    kg: x.kg == null || x.kg === '' ? null : x.kg, reps: x.reps == null || x.reps === '' ? null : x.reps, rpe: x.rpe || null, nota: x.nota || null });
+
   // ---------------------------------------------------------------- SUPABASE
   function supabaseApi() {
     // persistSession: la sesión queda guardada en el móvil y se renueva sola
@@ -128,6 +132,25 @@
         return e.id ? ok(await sb.from('ejercicios').update(row).eq('id', e.id).select().single()) : ok(await sb.from('ejercicios').insert(row).select().single());
       },
       async deleteExercise(id) { ok(await sb.from('ejercicios').delete().eq('id', id)); },
+      // Series de los entrenos
+      async setsFor(ids) {
+        if (!ids.length) return [];
+        return ok(await sb.from('entreno_series').select('*').in('entreno_id', ids).order('orden').order('serie')).map(numS);
+      },
+      async replaceSets(entrenoId, sets) {
+        ok(await sb.from('entreno_series').delete().eq('entreno_id', entrenoId));
+        if (sets.length) ok(await sb.from('entreno_series').insert(sets.map((x) => cleanSet(entrenoId, x))));
+      },
+      // Última vez que hiciste un ejercicio (antes de una fecha)
+      async lastSets(ejercicioId, nombre, beforeDate) {
+        let q = sb.from('entreno_series').select('*, entrenos!inner(fecha)').lt('entrenos.fecha', beforeDate).order('created_at', { ascending: false }).limit(60);
+        q = ejercicioId ? q.eq('ejercicio_id', ejercicioId) : q.eq('ejercicio_nombre', nombre);
+        const rows = ok(await q).map(numS);
+        if (!rows.length) return null;
+        const last = rows.reduce((a, r) => (r.entrenos.fecha > a ? r.entrenos.fecha : a), '');
+        const eid = rows.find((r) => r.entrenos.fecha === last).entreno_id;
+        return { fecha: last, sets: rows.filter((r) => r.entreno_id === eid).sort((a, b) => a.serie - b.serie) };
+      },
       // Importa en bloques; los que ya existen (mismo nombre) no se tocan
       async importExercises(list, onProgress) {
         const u = await this.user(); let done = 0;
@@ -192,6 +215,14 @@
         E('Zancada búlgara', ['Dominante rodilla'], ['cuadriceps', 'mancuerna', 'rodilla', 'unilateral', 'zancada']),
         E('Face pull en polea', ['Hombro'], ['hombro', 'polea', 'espalda']),
       ];
+    }
+    if (!d.series) {
+      d.series = [];
+      const gym = d.entrenos.filter((w) => { const s = d.deportes.find((x) => x.id === w.deporte_id); return s && (s.nombre === 'Gym' || s.nombre === 'Halterofilia'); });
+      const ex = (n) => d.ejercicios.find((e) => e.nombre === n);
+      gym.forEach((w, wi) => [['Sentadilla con barra', 80 + wi * 5, 5], ['Peso muerto rumano', 70 + wi * 5, 8]].forEach(([n, kg, reps], oi) => {
+        for (let k = 1; k <= 3; k++) d.series.push({ id: uid(), entreno_id: w.id, ejercicio_id: ex(n) && ex(n).id, ejercicio_nombre: n, orden: oi, serie: k, kg, reps, rpe: 7 + (k === 3 ? 1 : 0) });
+      }));
     }
     if (!d.retos) {
       const rid = uid(); d.retos = [{ id: rid, nombre: 'Flexiones', unidad: 'reps', mejor: 'mas', objetivo: 50, color: '#b026ff', activo: true }];
@@ -263,6 +294,16 @@
         const x = Object.assign({ id: uid() }, row); d.ejercicios.push(x); save(); return x;
       },
       async deleteExercise(id) { d.ejercicios = d.ejercicios.filter((e) => e.id !== id); save(); },
+      async setsFor(ids) { return d.series.filter((x) => ids.includes(x.entreno_id)).sort((a, b) => a.orden - b.orden || a.serie - b.serie).map((x) => Object.assign({}, x)); },
+      async replaceSets(entrenoId, sets) { d.series = d.series.filter((x) => x.entreno_id !== entrenoId).concat(sets.map((x) => Object.assign({ id: uid() }, cleanSet(entrenoId, x)))); save(); },
+      async lastSets(ejercicioId, nombre, beforeDate) {
+        const fechaOf = (eid) => (d.entrenos.find((w) => w.id === eid) || {}).fecha;
+        const rows = d.series.filter((x) => (ejercicioId ? x.ejercicio_id === ejercicioId : x.ejercicio_nombre === nombre) && (fechaOf(x.entreno_id) || '9') < beforeDate);
+        if (!rows.length) return null;
+        const last = rows.reduce((a, r) => (fechaOf(r.entreno_id) > a ? fechaOf(r.entreno_id) : a), '');
+        const eid = rows.find((r) => fechaOf(r.entreno_id) === last).entreno_id;
+        return { fecha: last, sets: rows.filter((r) => r.entreno_id === eid).sort((a, b) => a.serie - b.serie) };
+      },
       async importExercises(list, onProgress) {
         const names = new Set(d.ejercicios.map((e) => e.nombre));
         list.forEach((e) => { if (!names.has(e.nombre)) { d.ejercicios.push(Object.assign({ id: uid() }, cleanExercise(e))); names.add(e.nombre); } });
