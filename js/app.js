@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '2.0 · fase 2';
+  const VERSION = '3.0 · fase 3';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,6 +13,7 @@
     bib: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5z"/><path d="M4 19a2 2 0 0 1 2-2h13M9 7h6"/></svg>',
     perfil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
     ajustes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+    nutri: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7c-2-2-6-1.5-6.5 2.5S7 19 9.5 20c1 .4 1.7-.3 2.5-.3s1.5.7 2.5.3C17 19 19 13.5 18.5 9.5S14 5 12 7z"/><path d="M12 7c0-2 1-3.5 3-4"/></svg>',
     chev: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>',
   };
   const LOGO = '<img class="logo" src="assets/icon-192.png" alt="">';
@@ -20,8 +21,8 @@
     { id: 'calendario', label: 'Calendario', ic: I.cal },
     { id: 'retos', label: 'Retos', ic: I.reto },
     { id: 'biblioteca', label: 'Biblioteca', ic: I.bib },
+    { id: 'nutricion', label: 'Nutrición', ic: I.nutri },
     { id: 'perfil', label: 'Perfil', ic: I.perfil },
-    { id: 'ajustes', label: 'Ajustes', ic: I.ajustes },
   ];
 
   // ---------------------------------------------------------------- UTILIDADES UI
@@ -118,17 +119,18 @@
   }
 
   // ---------------------------------------------------------------- ESTRUCTURA
-  const currentTab = () => { const h = location.hash.slice(1); return TABS.some((t) => t.id === h) ? h : 'calendario'; };
+  const currentTab = () => { const h = location.hash.slice(1); return h === 'ajustes' || TABS.some((t) => t.id === h) ? h : 'calendario'; };
   window.addEventListener('hashchange', () => { if (unlocked && document.querySelector('.tabbar')) renderShell(); });
 
   function renderShell() {
-    const tab = currentTab(), t = TABS.find((x) => x.id === tab);
-    $app.innerHTML = `<header class="topbar">${LOGO}<h1>${t.label}</h1>${API.demo ? '<span class="badge">Demo</span>' : ''}</header>
+    const tab = currentTab(), isSet = tab === 'ajustes', t = isSet ? { label: 'Ajustes' } : TABS.find((x) => x.id === tab), navOn = isSet ? 'perfil' : tab;
+    $app.innerHTML = `<header class="topbar">${isSet ? '<button class="icon-btn" id="back" aria-label="Volver al perfil">‹</button>' : LOGO}<h1>${t.label}</h1>${API.demo ? '<span class="badge">Demo</span>' : ''}</header>
       <main class="main" id="main"></main>
-      <nav class="tabbar">${TABS.map((x) => `<button data-t="${x.id}" class="${x.id === tab ? 'on' : ''}">${x.ic}<span>${x.label}</span></button>`).join('')}</nav>`;
+      <nav class="tabbar">${TABS.map((x) => `<button data-t="${x.id}" class="${x.id === navOn ? 'on' : ''}">${x.ic}<span>${x.label}</span></button>`).join('')}</nav>`;
+    if (isSet) $app.querySelector('#back').onclick = () => { location.hash = 'perfil'; };
     on($app, '.tabbar button', 'click', (b) => { location.hash = b.dataset.t; });
     const main = $app.querySelector('#main');
-    ({ calendario: viewCalendar, retos: viewChallenges, biblioteca: viewLibrary, perfil: viewProfile, ajustes: viewSettings })[tab](main);
+    ({ calendario: viewCalendar, retos: viewChallenges, biblioteca: viewLibrary, nutricion: viewNutrition, perfil: viewProfile, ajustes: viewSettings })[tab](main);
     window.scrollTo(0, 0);
   }
 
@@ -137,6 +139,9 @@
 
   function viewChallenges(main) {
     main.innerHTML = demoBanner() + soon(I.reto, 'Retos', 'Por ejemplo, flexiones: apunta cada día cuántas haces y mira tu gráfica de progreso.', 4);
+  }
+  function viewNutrition(main) {
+    main.innerHTML = demoBanner() + soon(I.nutri, 'Nutrición', 'Aquí irá tu plan de alimentación con la información de tu nutricionista.', 9);
   }
   function viewLibrary(main) {
     main.innerHTML = demoBanner() + soon(I.bib, 'Biblioteca de ejercicios', 'Unos 1.470 ejercicios con vídeo, buscador y hashtags combinables como #tobillo #pliometria.', 5);
@@ -229,7 +234,7 @@
         <label class="field"><span>Fecha</span><input type="date" id="fecha" value="${esc(w.fecha)}" required></label>
         <label class="field"><span>Hora (opcional)</span><input type="time" id="hora" value="${esc(w.hora || '')}"></label>
         <label class="field"><span>Duración (min)</span><input type="number" id="dur" inputmode="numeric" min="1" max="1440" value="${esc(w.duracion_min || '')}"></label>
-        <label class="field"><span>Distancia (km)</span><input type="number" id="km" inputmode="decimal" step="0.01" min="0" value="${esc(w.distancia_km || '')}"></label>
+        <label class="field"><span>Distancia (km)</span><input type="text" id="km" inputmode="decimal" autocomplete="off" pattern="[0-9]+([.,][0-9]+)?" value="${w.distancia_km ? esc(String(w.distancia_km).replace('.', ',')) : ''}"></label>
       </div>
       <div class="field"><span>Intensidad <b id="ival">${w.intensidad ? w.intensidad + '/10' : '—'}</b></span><div class="intens">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<button type="button" data-i="${n}" class="${n === w.intensidad ? 'on' : ''}">${n}</button>`).join('')}</div></div>
       <label class="field"><span>Notas</span><textarea id="notas" rows="3" maxlength="1000">${esc(w.notas || '')}</textarea></label>
@@ -248,7 +253,7 @@
         const b = s.querySelector('#save'); b.disabled = true;
         try {
           await API.saveWorkout(Object.assign(w, { fecha: s.querySelector('#fecha').value, hora: s.querySelector('#hora').value || null,
-            duracion_min: +s.querySelector('#dur').value || null, distancia_km: +s.querySelector('#km').value || null, notas: s.querySelector('#notas').value.trim() || null }));
+            duracion_min: +s.querySelector('#dur').value || null, distancia_km: +s.querySelector('#km').value.replace(',', '.') || null, notas: s.querySelector('#notas').value.trim() || null }));
           CAL.date = w.fecha; closeSheet(); toast('Entreno guardado'); done();
         } catch (err) { fail(err); b.disabled = false; }
       };
@@ -311,23 +316,63 @@
   // ---------------------------------------------------------------- PERFIL
   const OBJ = { perder: 'Perder grasa', mantener: 'Mantener', ganar: 'Ganar músculo' };
   function age(d) { if (!d) return null; const b = new Date(d), n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n < new Date(n.getFullYear(), b.getMonth(), b.getDate())) a--; return a; }
+  const num = (v, dec) => v == null ? '–' : (+v).toFixed(dec).replace('.', ',');
+  const RANGES = [['1m', '1M', 31], ['3m', '3M', 92], ['6m', '6M', 183], ['1a', '1A', 366], ['todo', 'Todo', 0]];
+  const PROF = { range: localStorage.getItem('ne_prof_range') || '3m', all: false };
+  const MEAS = [['peso_kg', 'Peso', 'kg', 1], ['grasa_pct', 'Grasa', '%', 1], ['cintura_cm', 'Cintura', 'cm', 1], ['cadera_cm', 'Cadera', 'cm', 1], ['pecho_cm', 'Pecho', 'cm', 1], ['brazo_cm', 'Brazo', 'cm', 1], ['muslo_cm', 'Muslo', 'cm', 1]];
+
   async function viewProfile(main) {
     main.innerHTML = '<div class="splash" style="min-height:40vh"><img src="assets/icon-192.png" alt="" style="width:56px"></div>';
-    let p; try { p = await API.getProfile(); } catch (e) { fail(e); p = {}; }
-    const name = p.nombre || 'Sin nombre';
+    let p = {}, ms = [];
+    try { [p, ms] = await Promise.all([API.getProfile(), API.measures()]); } catch (e) { fail(e); }
+    p = p || {};
+    const last = (k) => { for (let i = ms.length - 1; i >= 0; i--) if (ms[i][k] != null) return ms[i]; return null; };
+    const lw = last('peso_kg'), lg = last('grasa_pct');
+    const days = (RANGES.find((r) => r[0] === PROF.range) || RANGES[1])[2];
+    const from = days ? addDays(today(), -days) : '0000-00-00';
+    const inRange = ms.filter((m) => m.fecha >= from);
+    const series = (k) => inRange.filter((m) => m[k] != null).map((m) => ({ x: m.fecha, y: m[k] }));
+    const delta = (k, unit) => { const s = series(k); if (s.length < 2) return ''; const d = s[s.length - 1].y - s[0].y;
+      return `<span class="delta">${d > 0 ? '+' : d < 0 ? '−' : '±'}${num(Math.abs(d), 1)} ${unit}</span>`; };
+    const hist = ms.slice().reverse(); const shown = PROF.all ? hist : hist.slice(0, 8);
+
     main.innerHTML = demoBanner() + `<div class="card"><div class="row" style="gap:14px">
         <div class="avatar">${esc((p.nombre || '?').trim().charAt(0).toUpperCase())}</div>
-        <div class="grow"><h2 style="font-size:20px;overflow:hidden;text-overflow:ellipsis">${esc(name)}</h2>
-        <div class="muted small" style="overflow:hidden;text-overflow:ellipsis">${esc(p.objetivo ? OBJ[p.objetivo] : 'Sin objetivo')}</div></div></div>
+        <div class="grow"><h2 style="font-size:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.nombre || 'Sin nombre')}</h2>
+        <div class="muted small">${esc(p.objetivo ? OBJ[p.objetivo] : 'Sin objetivo')}</div></div>
+        <button class="icon-btn" id="settings" aria-label="Ajustes">${I.ajustes}</button></div>
         <div class="stat-row">
           <div class="stat"><b>${p.altura_cm ? esc(p.altura_cm) : '–'}</b><span>cm</span></div>
           <div class="stat"><b>${age(p.fecha_nacimiento) ?? '–'}</b><span>años</span></div>
-          <div class="stat"><b>–</b><span>kg</span></div>
+          <div class="stat"><b>${lw ? num(lw.peso_kg, 1) : '–'}</b><span>kg</span></div>
         </div>
         <button class="btn block" id="edit" style="margin-top:12px">Editar perfil</button></div>
-      <div class="section-title">Progreso</div>
-      ${soon(I.perfil, 'Peso y % de grasa', 'Aquí verás la gráfica de tu peso, tu grasa corporal y tus retos.', 3)}`;
-    main.querySelector('#edit').onclick = () => sheet(`<h2>Editar perfil</h2><form id="f">
+
+      <div class="row" style="justify-content:space-between;margin:18px 0 8px"><div class="section-title" style="margin:0">Progreso corporal</div>
+        <button class="btn sm primary" id="addm">＋ Registrar</button></div>
+      ${ms.length ? `<div class="seg wide" id="rng">${RANGES.map((r) => `<button data-r="${r[0]}" class="${r[0] === PROF.range ? 'on' : ''}">${r[1]}</button>`).join('')}</div>
+      <div class="card chart-card"><div class="row"><span class="grow"><span class="muted small">Peso</span><br><b class="big">${lw ? num(lw.peso_kg, 1) : '–'}</b> <span class="muted">kg</span></span>${delta('peso_kg', 'kg')}</div><div class="chart" data-k="peso_kg" data-u="kg"></div></div>
+      <div class="card chart-card"><div class="row"><span class="grow"><span class="muted small">Grasa corporal</span><br><b class="big">${lg ? num(lg.grasa_pct, 1) : '–'}</b> <span class="muted">%</span></span>${delta('grasa_pct', '%')}</div><div class="chart" data-k="grasa_pct" data-u="%"></div></div>
+      <div class="section-title">Historial</div>
+      <div class="wlist">${shown.map((m) => `<button class="wcard" data-m="${m.id}" style="--c:var(--accent-2)"><span class="bar"></span><span class="grow"><b>${esc(fmtLong(m.fecha))}</b>
+        <span class="muted small">${esc(MEAS.filter((x) => m[x[0]] != null).map((x) => x[1] + ' ' + num(m[x[0]], x[3]) + ' ' + x[2]).join(' · '))}</span>${m.nota ? `<span class="small note">${esc(m.nota)}</span>` : ''}</span><span class="chev">${I.chev}</span></button>`).join('')}</div>
+      ${hist.length > 8 ? `<button class="btn ghost block" id="more" style="margin-top:8px">${PROF.all ? 'Ver menos' : 'Ver todo (' + hist.length + ')'}</button>` : ''}`
+      : `<div class="empty-state">Aún no hay registros.<br><span class="small">Pulsa «＋ Registrar» para apuntar tu peso y tu % de grasa.</span></div>`}
+      <div class="section-title">Retos</div>
+      ${soon(I.reto, 'Tus retos', 'Aquí verás la gráfica de tus retos, como las flexiones.', 4)}`;
+
+    const rerender = () => viewProfile(main);
+    main.querySelector('#settings').onclick = () => { location.hash = 'ajustes'; };
+    main.querySelector('#edit').onclick = () => profileSheet(p, rerender);
+    main.querySelector('#addm').onclick = () => measureSheet(ms.find((m) => m.fecha === today()) || { fecha: today() }, ms, rerender);
+    on(main, '#rng button', 'click', (b) => { PROF.range = b.dataset.r; localStorage.setItem('ne_prof_range', PROF.range); rerender(); });
+    on(main, '[data-m]', 'click', (b) => measureSheet(ms.find((m) => m.id === b.dataset.m), ms, rerender));
+    const more = main.querySelector('#more'); if (more) more.onclick = () => { PROF.all = !PROF.all; rerender(); };
+    main.querySelectorAll('.chart').forEach((el) => lineChart(el, series(el.dataset.k), el.dataset.u));
+  }
+
+  function profileSheet(p, done) {
+    sheet(`<h2>Editar perfil</h2><form id="f">
         <label class="field"><span>Nombre</span><input id="nombre" value="${esc(p.nombre || '')}" maxlength="60"></label>
         <div class="grid2">
           <label class="field"><span>Altura (cm)</span><input id="altura" type="number" inputmode="numeric" min="100" max="250" value="${esc(p.altura_cm || '')}"></label>
@@ -340,11 +385,79 @@
         try {
           await API.saveProfile({ nombre: s.querySelector('#nombre').value.trim(), altura_cm: +s.querySelector('#altura').value || null,
             fecha_nacimiento: s.querySelector('#nac').value || null, objetivo: s.querySelector('#obj').value || null });
-          closeSheet(); toast('Perfil guardado'); viewProfile(main);
+          closeSheet(); toast('Perfil guardado'); done();
         } catch (err) { fail(err); b.disabled = false; }
       };
     });
   }
+
+  function measureSheet(m, all, done) {
+    m = Object.assign({}, m);
+    const prev = all.filter((x) => x.fecha < m.fecha).slice(-1)[0];
+    const input = (k, label, unit, ph) => `<label class="field"><span>${label} (${unit})</span><input id="${k}" type="text" inputmode="decimal" autocomplete="off" pattern="[0-9]+([.,][0-9]+)?" value="${m[k] != null ? esc(String(m[k]).replace('.', ',')) : ''}" placeholder="${ph != null ? esc(num(ph, 1)) : ''}"></label>`;
+    const extra = MEAS.slice(2).some((x) => m[x[0]] != null);
+    sheet(`<h2>${m.id ? 'Editar registro' : 'Registrar progreso'}</h2><form id="f">
+      <label class="field"><span>Fecha</span><input type="date" id="fecha" value="${esc(m.fecha)}" required></label>
+      <div class="grid2">${input('peso_kg', 'Peso', 'kg', prev && prev.peso_kg)}${input('grasa_pct', 'Grasa', '%', prev && prev.grasa_pct)}</div>
+      <details ${extra ? 'open' : ''}><summary>Medidas (opcional)</summary><div class="grid2" style="margin-top:10px">${MEAS.slice(2).map((x) => input(x[0], x[1], x[2], prev && prev[x[0]])).join('')}</div></details>
+      <label class="field"><span>Nota</span><input id="nota" maxlength="500" value="${esc(m.nota || '')}" placeholder="Ej.: en ayunas"></label>
+      ${!m.id ? '<p class="muted small">Si ya hay un registro ese día, se completa con lo que apuntes.</p>' : ''}
+      <button class="btn primary block" id="save">Guardar</button>
+      ${m.id ? '<button type="button" class="btn danger block" id="del" style="margin-top:8px">Borrar registro</button>' : ''}</form>`, (s) => {
+      s.querySelector('#f').onsubmit = async (e) => {
+        e.preventDefault();
+        const row = { id: m.id, fecha: s.querySelector('#fecha').value, nota: s.querySelector('#nota').value.trim() || null };
+        MEAS.forEach((x) => { const v = s.querySelector('#' + x[0]).value.replace(',', '.'); row[x[0]] = v === '' ? null : +v; });
+        if (!MEAS.some((x) => row[x[0]] != null)) return toast('Apunta al menos el peso o la grasa', true);
+        // Si ya hay un registro ese día, se completa con lo nuevo sin perder lo que ya tenía
+        const same = all.find((x) => x.fecha === row.fecha && x.id !== m.id);
+        if (same) { MEAS.forEach((x) => { if (row[x[0]] == null) row[x[0]] = same[x[0]]; }); if (!row.nota) row.nota = same.nota; if (m.id) await API.deleteMeasure(m.id).catch(() => {}); row.id = same.id; }
+        const b = s.querySelector('#save'); b.disabled = true;
+        try { await API.saveMeasure(row); closeSheet(); toast('Registro guardado'); done(); } catch (err) { fail(err); b.disabled = false; }
+      };
+      const del = s.querySelector('#del');
+      if (del) del.onclick = () => confirmSheet('¿Borrar este registro?', 'No se puede deshacer.', 'Borrar', async () => { await API.deleteMeasure(m.id); toast('Registro borrado'); done(); });
+    });
+  }
+
+  // Gráfica de línea (una serie) en SVG, con cruceta y valor al tocar/arrastrar
+  function lineChart(el, pts, unit) {
+    if (!pts.length) { el.innerHTML = '<p class="muted small" style="margin:12px 0 4px">Sin datos en este periodo.</p>'; return; }
+    const W = Math.max(240, el.clientWidth), H = 170, L = 34, R = 10, T = 12, B = 24;
+    const xs = pts.map((p) => parse(p.x).getTime()), ys = pts.map((p) => p.y);
+    let x0 = Math.min(...xs), x1 = Math.max(...xs); if (x0 === x1) { x0 -= 864e5 * 3; x1 += 864e5 * 3; }
+    let y0 = Math.min(...ys), y1 = Math.max(...ys); const padY = Math.max((y1 - y0) * 0.15, 0.5); y0 -= padY; y1 += padY;
+    const step = niceStep((y1 - y0) / 3); y0 = Math.floor(y0 / step) * step; y1 = Math.ceil(y1 / step) * step;
+    const X = (t) => L + (t - x0) / (x1 - x0) * (W - L - R), Y = (v) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+    const ticks = []; for (let v = y0; v <= y1 + 1e-9; v += step) ticks.push(v);
+    const dec = step < 1 ? 1 : 0;
+    const path = pts.map((p, i) => (i ? 'L' : 'M') + X(xs[i]).toFixed(1) + ' ' + Y(p.y).toFixed(1)).join(' ');
+    const area = path + ` L${X(xs[xs.length - 1]).toFixed(1)} ${H - B} L${X(xs[0]).toFixed(1)} ${H - B} Z`;
+    const xl = [0, pts.length - 1].filter((v, i, a) => a.indexOf(v) === i);
+    const gid = 'g' + Math.random().toString(36).slice(2, 7);
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Evolución en ${esc(unit)}">
+      <defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#b026ff" stop-opacity=".28"/><stop offset="1" stop-color="#b026ff" stop-opacity="0"/></linearGradient></defs>
+      ${ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2a2433" stroke-width="1"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="#a39cae">${(+v.toFixed(dec)).toString().replace('.', ',')}</text>`).join('')}
+      ${xl.map((i) => `<text x="${X(xs[i])}" y="${H - 6}" text-anchor="${i === 0 && pts.length > 1 ? 'start' : 'end'}" font-size="11" fill="#a39cae">${esc(fmtShort(pts[i].x))}</text>`).join('')}
+      ${pts.length > 1 ? `<path d="${area}" fill="url(#${gid})"/><path d="${path}" fill="none" stroke="#b026ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+      ${pts.length <= 40 ? pts.map((p, i) => `<circle cx="${X(xs[i])}" cy="${Y(p.y)}" r="${i === pts.length - 1 ? 5 : 3}" fill="#b026ff" stroke="#0f0d14" stroke-width="2"/>`).join('') : `<circle cx="${X(xs[xs.length - 1])}" cy="${Y(ys[ys.length - 1])}" r="5" fill="#b026ff" stroke="#0f0d14" stroke-width="2"/>`}
+      <g class="hover" style="display:none"><line y1="${T}" y2="${H - B}" stroke="#fff" stroke-opacity=".5" stroke-dasharray="3 3"/><circle r="6" fill="#fff" stroke="#b026ff" stroke-width="3"/></g>
+      <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" style="touch-action:pan-y"/></svg><div class="tip" style="display:none"></div>`;
+    const svg = el.querySelector('svg'), g = el.querySelector('.hover'), tip = el.querySelector('.tip');
+    const show = (ev) => {
+      const r = svg.getBoundingClientRect(); const x = (ev.clientX - r.left) * (W / r.width);
+      let bi = 0; xs.forEach((t, i) => { if (Math.abs(X(t) - x) < Math.abs(X(xs[bi]) - x)) bi = i; });
+      const cx = X(xs[bi]), cy = Y(ys[bi]);
+      g.style.display = ''; g.querySelector('line').setAttribute('x1', cx); g.querySelector('line').setAttribute('x2', cx);
+      g.querySelector('circle').setAttribute('cx', cx); g.querySelector('circle').setAttribute('cy', cy);
+      tip.style.display = ''; tip.innerHTML = `<b>${num(ys[bi], 1)} ${esc(unit)}</b><br>${esc(fmtShort(pts[bi].x))}`;
+      const px = cx * r.width / W; tip.style.left = Math.min(Math.max(px - tip.offsetWidth / 2, 0), r.width - tip.offsetWidth) + 'px';
+    };
+    const hide = () => { g.style.display = 'none'; tip.style.display = 'none'; };
+    svg.addEventListener('pointerdown', show); svg.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.buttons) show(e); });
+    svg.addEventListener('pointerleave', hide); svg.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') setTimeout(hide, 1800); });
+  }
+  function niceStep(raw) { const p = Math.pow(10, Math.floor(Math.log10(raw || 1))), n = raw / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; }
 
   // ---------------------------------------------------------------- AJUSTES
   async function viewSettings(main) {

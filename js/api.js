@@ -21,6 +21,10 @@
     distancia_km: w.distancia_km || null, notas: w.notas || null,
   });
 
+  const MFIELDS = ['peso_kg', 'grasa_pct', 'cintura_cm', 'cadera_cm', 'pecho_cm', 'brazo_cm', 'muslo_cm'];
+  const numify = (m) => { MFIELDS.forEach((k) => { if (m[k] != null) m[k] = +m[k]; }); return m; };
+  const cleanMeasure = (m) => { const r = { fecha: m.fecha, nota: m.nota || null }; MFIELDS.forEach((k) => (r[k] = m[k] || null)); return r; };
+
   // ---------------------------------------------------------------- SUPABASE
   function supabaseApi() {
     // persistSession: la sesión queda guardada en el móvil y se renueva sola
@@ -71,6 +75,15 @@
         return w.id ? ok(await sb.from('entrenos').update(row).eq('id', w.id).select().single()) : ok(await sb.from('entrenos').insert(row).select().single());
       },
       async deleteWorkout(id) { ok(await sb.from('entrenos').delete().eq('id', id)); },
+      // Peso, grasa y medidas
+      async measures() { return ok(await sb.from('medidas').select('*').order('fecha')).map(numify); },
+      async saveMeasure(m) {
+        const u = await this.user();
+        const row = Object.assign({ user_id: u.id }, cleanMeasure(m));
+        if (m.id) return ok(await sb.from('medidas').update(row).eq('id', m.id).select().single());
+        return ok(await sb.from('medidas').upsert(row, { onConflict: 'user_id,fecha' }).select().single());
+      },
+      async deleteMeasure(id) { ok(await sb.from('medidas').delete().eq('id', id)); },
     };
   }
 
@@ -97,6 +110,16 @@
         { fecha: day(4), hora: '18:00', deporte_id: sp('Gym'), duracion_min: 60, intensidad: 7 },
         { fecha: day(5), hora: '10:00', deporte_id: sp('Bici'), duracion_min: 120, intensidad: 5, distancia_km: 48 },
       ].map((w) => Object.assign({ id: uid() }, w));
+    }
+    if (!d.medidas) {
+      // 4 meses de pesajes de ejemplo, uno por semana
+      d.medidas = []; const now = new Date();
+      for (let i = 17; i >= 0; i--) {
+        const x = new Date(now); x.setDate(now.getDate() - i * 7);
+        const t = 17 - i;
+        d.medidas.push({ id: uid(), fecha: iso(x), peso_kg: Math.round((82.4 - t * 0.22 + Math.sin(t * 1.7) * 0.4) * 10) / 10,
+          grasa_pct: Math.round((19.5 - t * 0.16 + Math.cos(t * 1.3) * 0.3) * 10) / 10, cintura_cm: t % 4 === 0 ? Math.round((86 - t * 0.2) * 10) / 10 : null });
+      }
     }
     save();
     return {
@@ -126,6 +149,14 @@
         const x = Object.assign({ id: uid() }, row); d.entrenos.push(x); save(); return x;
       },
       async deleteWorkout(id) { d.entrenos = d.entrenos.filter((w) => w.id !== id); save(); },
+      async measures() { return d.medidas.slice().sort((a, b) => a.fecha.localeCompare(b.fecha)).map((m) => Object.assign({}, m)); },
+      async saveMeasure(m) {
+        const row = cleanMeasure(m);
+        const x = d.medidas.find((y) => (m.id && y.id === m.id) || (!m.id && y.fecha === row.fecha));
+        if (x) Object.assign(x, row); else d.medidas.push(Object.assign({ id: uid() }, row));
+        save(); return row;
+      },
+      async deleteMeasure(id) { d.medidas = d.medidas.filter((m) => m.id !== id); save(); },
       reset() { localStorage.removeItem(KEY); },
     };
   }

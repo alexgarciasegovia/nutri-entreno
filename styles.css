@@ -156,3 +156,18 @@ img, svg { max-width: 100%; }
 .check { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
 .check input { width: 20px; height: 20px; accent-color: var(--accent); }
 .field textarea { resize: vertical; min-height: 70px; }
+
+/* ---------- progreso ---------- */
+.seg.wide { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; margin-bottom: 10px; }
+.seg.wide button { padding: 7px 0; }
+.chart-card { padding: 12px 12px 6px; }
+.chart-card .big { font-size: 26px; }
+.chart { position: relative; margin-top: 6px; }
+.chart svg { display: block; overflow: visible; }
+.chart .tip { position: absolute; top: -6px; background: #fff; color: #000; border-radius: 8px; padding: 4px 8px; font-size: 12px; line-height: 1.25; pointer-events: none; white-space: nowrap; text-align: center; }
+.delta { font-size: 13px; font-weight: 700; padding: 4px 8px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); white-space: nowrap; }
+details summary { cursor: pointer; color: var(--muted); font-size: 14px; margin: 4px 0 8px; }
+details[open] summary { color: #fff; }
+.topbar .icon-btn { width: 34px; height: 34px; font-size: 20px; }
+.icon-btn svg { width: 20px; height: 20px; }
+.icon-btn { display: grid; place-items: center; color: var(--text); }
