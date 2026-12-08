@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '3.0 · fase 3';
+  const VERSION = '4.0 · fase 4';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -128,7 +128,7 @@
       <main class="main" id="main"></main>
       <nav class="tabbar">${TABS.map((x) => `<button data-t="${x.id}" class="${x.id === navOn ? 'on' : ''}">${x.ic}<span>${x.label}</span></button>`).join('')}</nav>`;
     if (isSet) $app.querySelector('#back').onclick = () => { location.hash = 'perfil'; };
-    on($app, '.tabbar button', 'click', (b) => { location.hash = b.dataset.t; });
+    on($app, '.tabbar button', 'click', (b) => { RETO.open = null; if (location.hash.slice(1) === b.dataset.t) renderShell(); else location.hash = b.dataset.t; });
     const main = $app.querySelector('#main');
     ({ calendario: viewCalendar, retos: viewChallenges, biblioteca: viewLibrary, nutricion: viewNutrition, perfil: viewProfile, ajustes: viewSettings })[tab](main);
     window.scrollTo(0, 0);
@@ -137,9 +137,6 @@
   const soon = (ic, title, text, fase) => `<div class="empty-state"><div class="ic">${ic}</div><h3 style="color:#fff;margin-bottom:6px">${title}</h3><p style="margin:0 0 10px">${text}</p><span class="badge">Llega en la fase ${fase}</span></div>`;
   const demoBanner = () => API.demo ? `<div class="demo-banner"><b>Modo demo.</b> Los datos de prueba se guardan solo en este navegador y no tocan tus datos reales.</div>` : '';
 
-  function viewChallenges(main) {
-    main.innerHTML = demoBanner() + soon(I.reto, 'Retos', 'Por ejemplo, flexiones: apunta cada día cuántas haces y mira tu gráfica de progreso.', 4);
-  }
   function viewNutrition(main) {
     main.innerHTML = demoBanner() + soon(I.nutri, 'Nutrición', 'Aquí irá tu plan de alimentación con la información de tu nutricionista.', 9);
   }
@@ -171,39 +168,108 @@
   const abbr = (n) => n.length <= 4 ? n : n.slice(0, 3);
 
   async function viewCalendar(main) {
-    const range = CAL.range, mon = monday(CAL.date), sun = addDays(mon, 6);
-    let list = [];
-    try { SPORTS = await API.sports(); list = await API.workouts(mon, sun); } catch (e) { fail(e); }
-    const byDay = {}; list.forEach((w) => (byDay[w.fecha] = byDay[w.fecha] || []).push(w));
-    const dates = Array.from({ length: 7 }, (_, i) => addDays(mon, i));
-    const label = range === 'week' ? `${fmtShort(mon)} – ${fmtShort(sun)}` : fmtLong(CAL.date);
-    let body;
-    if (range === 'week') {
-      body = `<div class="cal-week">${dates.map((d) => `<button class="h ${d === today() ? 'today' : ''} ${d === CAL.date ? 'sel' : ''}" data-day="${d}"><small>${DAYS_S[weekday(d)]}</small>${parse(d).getDate()}</button>`).join('')}
-        ${dates.map((d) => `<div class="col" data-add="${d}">${(byDay[d] || []).map((w) => { const s = sportById(w.deporte_id); return `<button class="blk" data-w="${w.id}" style="--c:${esc(s.color)}"><b>${esc(abbr(s.nombre))}</b>${w.duracion_min ? `<span>${w.duracion_min}'</span>` : ''}</button>`; }).join('')}</div>`).join('')}</div>
-        ${weekSummary(list)}`;
+    const range = CAL.range, hid = calFilter();
+    let from, to, label;
+    if (range === 'month') {
+      const first = CAL.date.slice(0, 8) + '01', x = parse(first);
+      const last = iso(new Date(x.getFullYear(), x.getMonth() + 1, 0));
+      from = monday(first); to = addDays(monday(last), 6);
+      label = MONTHS_L[x.getMonth()] + ' ' + x.getFullYear();
     } else {
-      const day = byDay[CAL.date] || [];
-      body = dayChips(dates) + (day.length ? `<div class="wlist">${day.map(workoutCard).join('')}</div>`
+      from = monday(CAL.date); to = addDays(from, 6);
+      label = range === 'week' ? `${fmtShort(from)} – ${fmtShort(to)}` : fmtLong(CAL.date);
+    }
+    let list = [], logs = [], chs = [];
+    try { [SPORTS, list, logs, chs] = await Promise.all([API.sports(), API.workouts(from, to), API.challengeLogs({ from, to }), API.challenges()]); } catch (e) { fail(e); }
+    CHS = chs;
+    list = list.filter((w) => !hid.sports.includes(w.deporte_id));
+    logs = hid.retos ? [] : logs.filter((l) => chs.some((c) => c.id === l.reto_id));
+    const byDay = {}; list.forEach((w) => (byDay[w.fecha] = byDay[w.fecha] || []).push(w));
+    const logsDay = {}; logs.forEach((l) => (logsDay[l.fecha] = logsDay[l.fecha] || []).push(l));
+    const dates = Array.from({ length: 7 }, (_, i) => addDays(monday(CAL.date), i));
+    const filtered = hid.sports.length || hid.retos;
+    let body;
+    if (range === 'month') {
+      const month = CAL.date.slice(0, 7), cells = [];
+      for (let d = from; d <= to; d = addDays(d, 1)) cells.push(d);
+      body = `<div class="cal-month">${[1, 2, 3, 4, 5, 6, 7].map((i) => `<div class="mh">${DAYS_S[i]}</div>`).join('')}
+        ${cells.map((d) => { const ws = byDay[d] || [], ls = logsDay[d] || [];
+          return `<button class="mc ${d.slice(0, 7) !== month ? 'out' : ''} ${d === today() ? 'today' : ''}" data-day="${d}"><span class="n">${parse(d).getDate()}</span>
+          <span class="dots">${ws.slice(0, 4).map((w) => `<i style="background:${esc(sportById(w.deporte_id).color)}"></i>`).join('')}${ls.length ? '<i class="star">★</i>' : ''}</span></button>`; }).join('')}</div>
+        ${periodSummary(list.filter((w) => w.fecha.slice(0, 7) === month), 'del mes', logs.filter((l) => l.fecha.slice(0, 7) === month))}`;
+    } else if (range === 'week') {
+      body = `<div class="cal-week">${dates.map((d) => `<button class="h ${d === today() ? 'today' : ''}" data-day="${d}"><small>${DAYS_S[weekday(d)]}</small>${parse(d).getDate()}</button>`).join('')}
+        ${dates.map((d) => `<div class="col" data-add="${d}">${(byDay[d] || []).map((w) => { const s = sportById(w.deporte_id); return `<button class="blk" data-w="${w.id}" style="--c:${esc(s.color)}"><b>${esc(abbr(s.nombre))}</b>${w.duracion_min ? `<span>${w.duracion_min}'</span>` : ''}</button>`; }).join('')}
+          ${(logsDay[d] || []).map((l) => { const c = chById(l.reto_id); return `<button class="blk reto" data-l="${l.id}" style="--c:${esc(c.color)}"><b>★ ${esc(abbr(c.nombre))}</b><span>${esc(fmtVal(l.valor))}</span></button>`; }).join('')}</div>`).join('')}</div>
+        ${periodSummary(list, 'de la semana', logs)}`;
+    } else {
+      const day = byDay[CAL.date] || [], dl = logsDay[CAL.date] || [];
+      body = dayChips(dates) + (day.length || dl.length ? `<div class="wlist">${day.map(workoutCard).join('')}${dl.map(logCard).join('')}</div>`
         : `<div class="empty-state" style="margin-top:12px">Sin entrenos este día.<br><span class="small">Pulsa «＋ Añadir» para apuntar uno.</span></div>`);
     }
     main.innerHTML = demoBanner() + `
-      <div class="toolbar"><div class="seg" id="rng"><button data-r="day" class="${range === 'day' ? 'on' : ''}">Día</button><button data-r="week" class="${range === 'week' ? 'on' : ''}">Semana</button></div>
+      <div class="toolbar"><div class="seg" id="rng"><button data-r="day" class="${range === 'day' ? 'on' : ''}">Día</button><button data-r="week" class="${range === 'week' ? 'on' : ''}">Semana</button><button data-r="month" class="${range === 'month' ? 'on' : ''}">Mes</button></div>
         <button class="btn sm primary" id="add">＋ Añadir</button></div>
-      <div class="weeknav"><button class="icon-btn" data-nav="-1" aria-label="Anterior">‹</button><span class="label">${label}</span><button class="icon-btn" data-nav="1" aria-label="Siguiente">›</button></div>
-      ${CAL.date !== today() ? '<button class="btn sm ghost block" id="hoy" style="margin-bottom:10px">Ir a hoy</button>' : ''}
+      <div class="weeknav"><button class="icon-btn" data-nav="-1" aria-label="Anterior">‹</button><span class="label">${esc(label)}</span><button class="icon-btn" data-nav="1" aria-label="Siguiente">›</button></div>
+      <div class="row" style="margin-bottom:10px"><button class="btn sm ${filtered ? 'primary' : 'ghost'} grow" id="filt">${filtered ? 'Filtro activo' : 'Filtrar'}</button>${CAL.date !== today() ? '<button class="btn sm ghost grow" id="hoy">Ir a hoy</button>' : ''}</div>
       ${body}`;
     const rerender = () => viewCalendar(main);
     on(main, '#rng button', 'click', (b) => { CAL.range = b.dataset.r; localStorage.setItem('ne_cal_range', CAL.range); rerender(); });
-    on(main, '[data-nav]', 'click', (b) => { CAL.date = addDays(CAL.date, (range === 'week' ? 7 : 1) * +b.dataset.nav); rerender(); });
-    on(main, '[data-day]', 'click', (b) => { CAL.date = b.dataset.day; if (range === 'week') { CAL.range = 'day'; localStorage.setItem('ne_cal_range', 'day'); } rerender(); });
+    on(main, '[data-nav]', 'click', (b) => {
+      const n = +b.dataset.nav;
+      if (range === 'month') { const x = parse(CAL.date); CAL.date = iso(new Date(x.getFullYear(), x.getMonth() + n, 1)); }
+      else CAL.date = addDays(CAL.date, (range === 'week' ? 7 : 1) * n);
+      rerender();
+    });
+    on(main, '[data-day]', 'click', (b) => { CAL.date = b.dataset.day; if (range !== 'day') { CAL.range = 'day'; localStorage.setItem('ne_cal_range', 'day'); } rerender(); });
     on(main, '[data-w]', 'click', (b) => workoutSheet(list.find((w) => w.id === b.dataset.w), rerender));
-    on(main, '.col[data-add]', 'click', (el) => { if (!el.children.length) { CAL.date = el.dataset.add; workoutSheet({ fecha: el.dataset.add }, rerender); } });
-    main.querySelector('#add').onclick = () => workoutSheet({ fecha: CAL.date }, rerender);
+    on(main, '[data-l]', 'click', (b) => { const l = logs.find((x) => x.id === b.dataset.l); logSheet(chById(l.reto_id), l, rerender); });
+    on(main, '.col[data-add]', 'click', (el) => { if (!el.children.length) { CAL.date = el.dataset.add; addChooser(el.dataset.add, rerender); } });
+    main.querySelector('#add').onclick = () => addChooser(CAL.date, rerender);
+    main.querySelector('#filt').onclick = () => filterSheet(rerender);
     const h = main.querySelector('#hoy'); if (h) h.onclick = () => { CAL.date = today(); rerender(); };
   }
 
+  const MONTHS_L = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+  let CHS = [];
+  const chById = (id) => CHS.find((c) => c.id === id) || { nombre: 'Reto', unidad: '', color: '#b026ff' };
+  const fmtVal = (v) => (+v).toString().replace('.', ',');
+  const calFilter = () => { try { return Object.assign({ sports: [], retos: false }, JSON.parse(localStorage.getItem('ne_cal_filter'))); } catch (e) { return { sports: [], retos: false }; } };
+
+  function logCard(l) {
+    const c = chById(l.reto_id);
+    return `<button class="wcard" data-l="${l.id}" style="--c:${esc(c.color)}"><span class="bar"></span><span class="grow"><b>★ ${esc(c.nombre)}</b>
+      <span class="muted small">${esc(fmtVal(l.valor))} ${esc(c.unidad)} · Reto</span>${l.nota ? `<span class="small note">${esc(l.nota)}</span>` : ''}</span><span class="chev">${I.chev}</span></button>`;
+  }
+
+  // ＋ Añadir: entreno o, si hay retos, también apuntar un reto
+  function addChooser(fecha, done) {
+    const active = CHS.filter((c) => c.activo);
+    if (!active.length) return workoutSheet({ fecha }, done);
+    sheet(`<h2>¿Qué quieres apuntar?</h2><p class="muted small" style="margin-top:-6px">${esc(fmtLong(fecha))}</p>
+      <button class="list-item" id="w"><span class="grow"><b>Entreno</b><br><span class="muted small">CrossFit, gym, correr…</span></span><span class="chev">${I.chev}</span></button>
+      ${active.map((c) => `<button class="list-item" data-c="${c.id}"><i class="dot" style="background:${esc(c.color)}"></i><span class="grow"><b>★ ${esc(c.nombre)}</b><br><span class="muted small">Reto · ${esc(c.unidad)}</span></span><span class="chev">${I.chev}</span></button>`).join('')}`, (s) => {
+      s.querySelector('#w').onclick = () => workoutSheet({ fecha }, done);
+      on(s, '[data-c]', 'click', (b) => logSheet(chById(b.dataset.c), { fecha }, done));
+    });
+  }
+
+  function filterSheet(done) {
+    const f = calFilter();
+    sheet(`<h2>Qué ver en el calendario</h2>
+      ${SPORTS.map((s) => `<label class="check fl"><input type="checkbox" data-s="${s.id}" ${f.sports.includes(s.id) ? '' : 'checked'}><i class="dot" style="background:${esc(s.color)}"></i>${esc(s.nombre)}</label>`).join('')}
+      <label class="check fl"><input type="checkbox" id="fr" ${f.retos ? '' : 'checked'}><i class="dot" style="background:#fff"></i>★ Retos</label>
+      <div class="row" style="margin-top:14px"><button class="btn grow" id="all">Ver todo</button><button class="btn primary grow" id="ok">Aplicar</button></div>`, (s) => {
+      s.querySelector('#all').onclick = () => { localStorage.removeItem('ne_cal_filter'); closeSheet(); done(); };
+      s.querySelector('#ok').onclick = () => {
+        const nf = { sports: [...s.querySelectorAll('[data-s]')].filter((c) => !c.checked).map((c) => c.dataset.s), retos: !s.querySelector('#fr').checked };
+        localStorage.setItem('ne_cal_filter', JSON.stringify(nf)); closeSheet(); done();
+      };
+    });
+  }
+
   function dayChips(dates) {
+
     return `<div class="daychips">${dates.map((d) => `<button data-day="${d}" class="${d === CAL.date ? 'on' : ''} ${d === today() ? 'today' : ''}"><small>${DAYS_S[weekday(d)]}</small>${parse(d).getDate()}</button>`).join('')}</div>`;
   }
 
@@ -214,14 +280,18 @@
       <span class="muted small">${esc(bits.join(' · ')) || 'Sin detalles'}</span>${w.notas ? `<span class="small note">${esc(w.notas)}</span>` : ''}</span><span class="chev">${I.chev}</span></button>`;
   }
 
-  function weekSummary(list) {
-    if (!list.length) return '<div class="empty-state" style="margin-top:14px">Sin entrenos esta semana.<br><span class="small">Toca un día vacío o «＋ Añadir» para apuntar uno.</span></div>';
+  function periodSummary(list, what, logs) {
+    logs = logs || [];
+    if (!list.length && !logs.length) return `<div class="empty-state" style="margin-top:14px">Sin entrenos ${what === 'del mes' ? 'este mes' : 'esta semana'}.<br><span class="small">Pulsa «＋ Añadir» para apuntar uno.</span></div>`;
+    return `<div class="section-title">Resumen ${what}</div>` + statsBlock(list) + (logs.length ? `<div class="sumlist" style="margin-top:8px">${Object.entries(logs.reduce((a, l) => ((a[l.reto_id] = (a[l.reto_id] || 0) + 1), a), {})).map(([id, n]) => { const c = chById(id); return `<div class="sumrow"><i style="background:${esc(c.color)}"></i><span class="grow">★ ${esc(c.nombre)}</span><span class="muted small">${n} ${n === 1 ? 'día' : 'días'}</span></div>`; }).join('')}</div>` : '');
+  }
+
+  function statsBlock(list) {
     const total = list.reduce((a, w) => a + (w.duracion_min || 0), 0);
     const days = new Set(list.map((w) => w.fecha)).size;
     const by = {}; list.forEach((w) => { const x = (by[w.deporte_id] = by[w.deporte_id] || { n: 0, min: 0 }); x.n++; x.min += w.duracion_min || 0; });
-    return `<div class="section-title">Resumen de la semana</div>
-      <div class="stat-row" style="margin-top:0"><div class="stat"><b>${list.length}</b><span>entrenos</span></div><div class="stat"><b>${days}</b><span>días</span></div><div class="stat"><b>${esc(hmShort(total))}</b><span>en total</span></div></div>
-      <div class="sumlist">${Object.entries(by).sort((a, b) => b[1].min - a[1].min).map(([id, x]) => { const s = sportById(id); return `<div class="sumrow"><i style="background:${esc(s.color)}"></i><span class="grow">${esc(s.nombre)}</span><span class="muted small">${x.n} · ${esc(hm(x.min))}</span></div>`; }).join('')}</div>`;
+    return `<div class="stat-row" style="margin-top:0"><div class="stat"><b>${list.length}</b><span>entrenos</span></div><div class="stat"><b>${days}</b><span>días</span></div><div class="stat"><b>${esc(hmShort(total))}</b><span>en total</span></div></div>
+      ${list.length ? `<div class="sumlist">${Object.entries(by).sort((a, b) => b[1].n - a[1].n || b[1].min - a[1].min).map(([id, x]) => { const s = sportById(id); return `<div class="sumrow"><i style="background:${esc(s.color)}"></i><span class="grow">${esc(s.nombre)}</span><span class="muted small">${x.n} · ${esc(hm(x.min))}</span></div>`; }).join('')}</div>` : ''}`;
   }
 
   function workoutSheet(w, done) {
@@ -313,18 +383,117 @@
     });
   }
 
+  // ---------------------------------------------------------------- RETOS
+  const RETO = { open: null };
+  const UNITS = ['reps', 'segundos', 'minutos', 'km', 'kg', 'metros'];
+  const bestOf = (c, logs) => logs.length ? logs.reduce((b, l) => (c.mejor === 'menos' ? l.valor < b.valor : l.valor > b.valor) ? l : b) : null;
+
+  async function viewChallenges(main) {
+    let chs = [], logs = [];
+    try { [chs, logs] = await Promise.all([API.challenges(), API.challengeLogs({})]); } catch (e) { fail(e); }
+    CHS = chs;
+    const rerender = () => viewChallenges(main);
+    if (RETO.open && chs.some((c) => c.id === RETO.open)) return challengeDetail(main, chs.find((c) => c.id === RETO.open), logs.filter((l) => l.reto_id === RETO.open), rerender);
+    RETO.open = null;
+    const vis = chs.filter((c) => c.activo), hidden = chs.filter((c) => !c.activo);
+    const card = (c) => {
+      const ls = logs.filter((l) => l.reto_id === c.id), best = bestOf(c, ls), last = ls[ls.length - 1], doneToday = ls.some((l) => l.fecha === today());
+      const pct = c.objetivo && best ? Math.min(100, Math.round((c.mejor === 'menos' ? c.objetivo / best.valor : best.valor / c.objetivo) * 100)) : null;
+      return `<div class="card reto-card" style="--c:${esc(c.color)}"><button class="reto-open" data-open="${c.id}"><span class="row"><b class="grow" style="font-size:17px">★ ${esc(c.nombre)}</b><span class="chev">${I.chev}</span></span>
+        <span class="stat-row" style="margin-top:8px"><span class="stat"><b>${best ? esc(fmtVal(best.valor)) : '–'}</b><span>mejor</span></span><span class="stat"><b>${last ? esc(fmtVal(last.valor)) : '–'}</b><span>último</span></span><span class="stat"><b>${ls.length}</b><span>días</span></span></span>
+        ${pct != null ? `<span class="pbar"><i style="width:${pct}%"></i></span><span class="muted small">${pct}% del objetivo (${esc(fmtVal(c.objetivo))} ${esc(c.unidad)})</span>` : ''}</button>
+        <button class="btn sm ${doneToday ? '' : 'primary'} block" data-log="${c.id}" style="margin-top:10px">${doneToday ? '✓ Hecho hoy · editar' : '＋ Apuntar hoy'}</button></div>`;
+    };
+    main.innerHTML = demoBanner() + `<div class="row" style="justify-content:space-between;margin-bottom:12px"><span class="muted small">Apunta cada día tu resultado y mira cómo mejoras.</span><button class="btn sm primary" id="new">＋ Nuevo reto</button></div>
+      ${vis.length ? vis.map(card).join('') : `<div class="empty-state"><div class="ic">${I.reto}</div><h3 style="color:#fff;margin-bottom:6px">Aún no tienes retos</h3><p style="margin:0 0 12px">Por ejemplo: flexiones máximas cada día.</p><button class="btn primary" id="flex">Crear reto de flexiones</button></div>`}
+      ${hidden.length ? `<div class="section-title">Retos archivados</div>${hidden.map((c) => `<button class="list-item" data-open="${c.id}"><i class="dot" style="background:${esc(c.color)}"></i><span class="grow">${esc(c.nombre)}</span><span class="chev">${I.chev}</span></button>`).join('')}` : ''}`;
+    main.querySelector('#new').onclick = () => challengeSheet({ unidad: 'reps', mejor: 'mas', color: '#b026ff', activo: true }, rerender);
+    const fx = main.querySelector('#flex'); if (fx) fx.onclick = () => challengeSheet({ nombre: 'Flexiones', unidad: 'reps', mejor: 'mas', color: '#b026ff', activo: true }, rerender);
+    on(main, '[data-open]', 'click', (b) => { RETO.open = b.dataset.open; rerender(); });
+    on(main, '[data-log]', 'click', (b) => { const c = chById(b.dataset.log); const l = logs.find((x) => x.reto_id === c.id && x.fecha === today()); logSheet(c, l || { fecha: today() }, rerender); });
+  }
+
+  function challengeDetail(main, c, ls, rerender) {
+    const best = bestOf(c, ls), last = ls[ls.length - 1], first = ls[0];
+    const dl = first && last && ls.length > 1 ? last.valor - first.valor : null;
+    const hist = ls.slice().reverse();
+    main.innerHTML = demoBanner() + `<div class="row" style="margin-bottom:12px"><button class="icon-btn" id="back" aria-label="Volver a retos">‹</button><h2 class="grow" style="font-size:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">★ ${esc(c.nombre)}</h2><button class="icon-btn" id="cfg" aria-label="Editar reto">${I.ajustes}</button></div>
+      <div class="stat-row" style="margin-top:0"><div class="stat"><b>${best ? esc(fmtVal(best.valor)) : '–'}</b><span>mejor (${esc(c.unidad)})</span></div><div class="stat"><b>${last ? esc(fmtVal(last.valor)) : '–'}</b><span>último</span></div><div class="stat"><b>${ls.length}</b><span>días</span></div></div>
+      <button class="btn primary block" id="log" style="margin:12px 0">＋ Apuntar resultado</button>
+      <div class="card chart-card"><div class="row"><span class="grow"><span class="muted small">Progresión</span>${best ? `<br><span class="small">Mejor: ${esc(fmtVal(best.valor))} ${esc(c.unidad)} el ${esc(fmtShort(best.fecha))}</span>` : ''}</span>${dl != null ? `<span class="delta">${dl > 0 ? '+' : dl < 0 ? '−' : '±'}${esc(fmtVal(Math.abs(Math.round(dl * 100) / 100)))}</span>` : ''}</div><div class="chart" id="ch"></div></div>
+      ${c.objetivo ? `<p class="muted small">Objetivo: ${esc(fmtVal(c.objetivo))} ${esc(c.unidad)} (${c.mejor === 'menos' ? 'cuanto menos, mejor' : 'cuanto más, mejor'})</p>` : ''}
+      <div class="section-title">Historial</div>
+      ${hist.length ? `<div class="wlist">${hist.map((l) => `<button class="wcard" data-l="${l.id}" style="--c:${esc(c.color)}"><span class="bar"></span><span class="grow"><b>${esc(fmtVal(l.valor))} ${esc(c.unidad)}${best && l.id === best.id ? ' · 🏆' : ''}</b><span class="muted small">${esc(fmtLong(l.fecha))}</span>${l.nota ? `<span class="small note">${esc(l.nota)}</span>` : ''}</span><span class="chev">${I.chev}</span></button>`).join('')}</div>` : '<div class="empty-state">Aún no has apuntado nada.</div>'}`;
+    main.querySelector('#back').onclick = () => { RETO.open = null; rerender(); };
+    main.querySelector('#cfg').onclick = () => challengeSheet(c, rerender);
+    main.querySelector('#log').onclick = () => logSheet(c, ls.find((l) => l.fecha === today()) || { fecha: today() }, rerender);
+    on(main, '[data-l]', 'click', (b) => logSheet(c, ls.find((l) => l.id === b.dataset.l), rerender));
+    lineChart(main.querySelector('#ch'), ls.map((l) => ({ x: l.fecha, y: l.valor })), c.unidad, c.color);
+  }
+
+  function logSheet(c, l, done) {
+    l = Object.assign({ reto_id: c.id }, l);
+    sheet(`<h2>★ ${esc(c.nombre)}</h2><form id="f">
+      <div class="grid2"><label class="field"><span>Fecha</span><input type="date" id="fecha" value="${esc(l.fecha)}" required></label>
+      <label class="field"><span>Resultado (${esc(c.unidad)})</span><input id="valor" type="text" inputmode="decimal" autocomplete="off" required value="${l.valor != null ? esc(fmtVal(l.valor)) : ''}"></label></div>
+      <label class="field"><span>Nota</span><input id="nota" maxlength="500" value="${esc(l.nota || '')}"></label>
+      <button class="btn primary block" id="save">Guardar</button>
+      ${l.id ? '<button type="button" class="btn danger block" id="del" style="margin-top:8px">Borrar</button>' : ''}</form>`, (s) => {
+      setTimeout(() => s.querySelector('#valor').focus(), 80);
+      s.querySelector('#f').onsubmit = async (e) => {
+        e.preventDefault();
+        const v = +s.querySelector('#valor').value.replace(',', '.');
+        if (!(v >= 0) || s.querySelector('#valor').value.trim() === '') return toast('Escribe un número', true);
+        const b = s.querySelector('#save'); b.disabled = true;
+        try { await API.saveLog(Object.assign(l, { fecha: s.querySelector('#fecha').value, valor: v, nota: s.querySelector('#nota').value.trim() || null })); closeSheet(); toast('Apuntado'); done(); }
+        catch (err) { fail(err); b.disabled = false; }
+      };
+      const del = s.querySelector('#del');
+      if (del) del.onclick = () => confirmSheet('¿Borrar este resultado?', 'No se puede deshacer.', 'Borrar', async () => { await API.deleteLog(l.id); toast('Borrado'); done(); });
+    });
+  }
+
+  function challengeSheet(c, done) {
+    c = Object.assign({}, c);
+    sheet(`<h2>${c.id ? 'Editar reto' : 'Nuevo reto'}</h2><form id="f">
+      <label class="field"><span>Nombre</span><input id="nombre" maxlength="60" value="${esc(c.nombre || '')}" placeholder="Ej.: Flexiones" required></label>
+      <div class="grid2"><label class="field"><span>Unidad</span><select id="unidad">${UNITS.concat(UNITS.includes(c.unidad) ? [] : [c.unidad]).map((u) => `<option ${u === c.unidad ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select></label>
+      <label class="field"><span>Objetivo (opcional)</span><input id="obj" type="text" inputmode="decimal" value="${c.objetivo ? esc(fmtVal(c.objetivo)) : ''}"></label></div>
+      <label class="field"><span>¿Qué es mejor?</span><select id="mejor"><option value="mas" ${c.mejor !== 'menos' ? 'selected' : ''}>Más (repeticiones, tiempo aguantando…)</option><option value="menos" ${c.mejor === 'menos' ? 'selected' : ''}>Menos (tiempo en hacer algo…)</option></select></label>
+      <div class="field"><span>Color</span><div class="swatches">${PALETTE.map((x) => `<button type="button" data-c="${x}" class="${x === c.color ? 'on' : ''}" style="background:${x}" aria-label="${x}"></button>`).join('')}</div></div>
+      ${c.id ? `<label class="check"><input type="checkbox" id="activo" ${c.activo ? 'checked' : ''}> Reto activo (si lo desmarcas, se archiva)</label>` : ''}
+      <button class="btn primary block" id="save" style="margin-top:10px">Guardar</button>
+      ${c.id ? '<button type="button" class="btn danger block" id="del" style="margin-top:8px">Borrar reto</button>' : ''}</form>`, (s) => {
+      on(s, '.swatches button', 'click', (b) => { c.color = b.dataset.c; s.querySelectorAll('.swatches button').forEach((x) => x.classList.toggle('on', x === b)); });
+      s.querySelector('#f').onsubmit = async (e) => {
+        e.preventDefault(); const b = s.querySelector('#save'); b.disabled = true;
+        try {
+          const saved = await API.saveChallenge(Object.assign(c, { nombre: s.querySelector('#nombre').value.trim(), unidad: s.querySelector('#unidad').value,
+            objetivo: +s.querySelector('#obj').value.replace(',', '.') || null, mejor: s.querySelector('#mejor').value, activo: s.querySelector('#activo') ? s.querySelector('#activo').checked : true }));
+          if (!c.id && saved && saved.id) RETO.open = saved.id;
+          closeSheet(); toast('Reto guardado'); done();
+        } catch (err) { fail(err); b.disabled = false; }
+      };
+      const del = s.querySelector('#del');
+      if (del) del.onclick = () => confirmSheet('¿Borrar ' + c.nombre + '?', 'Se borrarán también todos sus resultados. Si solo quieres dejar de verlo, desmarca «Reto activo».', 'Borrar', async () => { await API.deleteChallenge(c.id); RETO.open = null; toast('Reto borrado'); done(); });
+    });
+  }
+
   // ---------------------------------------------------------------- PERFIL
   const OBJ = { perder: 'Perder grasa', mantener: 'Mantener', ganar: 'Ganar músculo' };
   function age(d) { if (!d) return null; const b = new Date(d), n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n < new Date(n.getFullYear(), b.getMonth(), b.getDate())) a--; return a; }
   const num = (v, dec) => v == null ? '–' : (+v).toFixed(dec).replace('.', ',');
   const RANGES = [['1m', '1M', 31], ['3m', '3M', 92], ['6m', '6M', 183], ['1a', '1A', 366], ['todo', 'Todo', 0]];
-  const PROF = { range: localStorage.getItem('ne_prof_range') || '3m', all: false };
+  const PROF = { range: localStorage.getItem('ne_prof_range') || '3m', per: localStorage.getItem('ne_prof_per') || 'mes', all: false };
   const MEAS = [['peso_kg', 'Peso', 'kg', 1], ['grasa_pct', 'Grasa', '%', 1], ['cintura_cm', 'Cintura', 'cm', 1], ['cadera_cm', 'Cadera', 'cm', 1], ['pecho_cm', 'Pecho', 'cm', 1], ['brazo_cm', 'Brazo', 'cm', 1], ['muslo_cm', 'Muslo', 'cm', 1]];
 
   async function viewProfile(main) {
     main.innerHTML = '<div class="splash" style="min-height:40vh"><img src="assets/icon-192.png" alt="" style="width:56px"></div>';
-    let p = {}, ms = [];
-    try { [p, ms] = await Promise.all([API.getProfile(), API.measures()]); } catch (e) { fail(e); }
+    let p = {}, ms = [], ws = [], chs = [], logs = [];
+    try { [p, ms, SPORTS, ws, chs, logs] = await Promise.all([API.getProfile(), API.measures(), API.sports(), API.workouts(addDays(today(), -364), today()), API.challenges(), API.challengeLogs({})]); } catch (e) { fail(e); }
+    CHS = chs;
+    const per = { semana: 7, mes: 30, ano: 365 }, perL = { semana: 'Últimos 7 días', mes: 'Últimos 30 días', ano: 'Últimos 365 días' };
+    const since = (n) => ws.filter((w) => w.fecha > addDays(today(), -n));
     p = p || {};
     const last = (k) => { for (let i = ms.length - 1; i >= 0; i--) if (ms[i][k] != null) return ms[i]; return null; };
     const lw = last('peso_kg'), lg = last('grasa_pct');
@@ -348,6 +517,14 @@
         </div>
         <button class="btn block" id="edit" style="margin-top:12px">Editar perfil</button></div>
 
+      <div class="section-title">Entrenos</div>
+      <div class="seg wide three" id="per">${Object.keys(per).map((k) => `<button data-p="${k}" class="${k === PROF.per ? 'on' : ''}"><b>${since(per[k]).length}</b><small>${{ semana: 'Semana', mes: 'Mes', ano: 'Año' }[k]}</small></button>`).join('')}</div>
+      <p class="muted small" style="margin:-2px 0 8px">${perL[PROF.per]}</p>
+      ${statsBlock(since(per[PROF.per]))}
+      <div class="section-title">Retos</div>
+      ${chs.filter((c) => c.activo).length ? chs.filter((c) => c.activo).map((c) => { const ls = logs.filter((l) => l.reto_id === c.id), b = bestOf(c, ls);
+        return `<button class="list-item" data-reto="${c.id}"><i class="dot" style="background:${esc(c.color)}"></i><span class="grow"><b>★ ${esc(c.nombre)}</b><br><span class="muted small">${b ? 'Mejor: ' + esc(fmtVal(b.valor)) + ' ' + esc(c.unidad) + ' · ' : ''}${ls.length} días</span></span><span class="chev">${I.chev}</span></button>`; }).join('')
+        : '<div class="empty-state">Aún no tienes retos. Créalos en la pestaña Retos.</div>'}
       <div class="row" style="justify-content:space-between;margin:18px 0 8px"><div class="section-title" style="margin:0">Progreso corporal</div>
         <button class="btn sm primary" id="addm">＋ Registrar</button></div>
       ${ms.length ? `<div class="seg wide" id="rng">${RANGES.map((r) => `<button data-r="${r[0]}" class="${r[0] === PROF.range ? 'on' : ''}">${r[1]}</button>`).join('')}</div>
@@ -358,11 +535,12 @@
         <span class="muted small">${esc(MEAS.filter((x) => m[x[0]] != null).map((x) => x[1] + ' ' + num(m[x[0]], x[3]) + ' ' + x[2]).join(' · '))}</span>${m.nota ? `<span class="small note">${esc(m.nota)}</span>` : ''}</span><span class="chev">${I.chev}</span></button>`).join('')}</div>
       ${hist.length > 8 ? `<button class="btn ghost block" id="more" style="margin-top:8px">${PROF.all ? 'Ver menos' : 'Ver todo (' + hist.length + ')'}</button>` : ''}`
       : `<div class="empty-state">Aún no hay registros.<br><span class="small">Pulsa «＋ Registrar» para apuntar tu peso y tu % de grasa.</span></div>`}
-      <div class="section-title">Retos</div>
-      ${soon(I.reto, 'Tus retos', 'Aquí verás la gráfica de tus retos, como las flexiones.', 4)}`;
+`;
 
     const rerender = () => viewProfile(main);
     main.querySelector('#settings').onclick = () => { location.hash = 'ajustes'; };
+    on(main, '#per button', 'click', (b) => { PROF.per = b.dataset.p; localStorage.setItem('ne_prof_per', PROF.per); rerender(); });
+    on(main, '[data-reto]', 'click', (b) => { RETO.open = b.dataset.reto; location.hash = 'retos'; });
     main.querySelector('#edit').onclick = () => profileSheet(p, rerender);
     main.querySelector('#addm').onclick = () => measureSheet(ms.find((m) => m.fecha === today()) || { fecha: today() }, ms, rerender);
     on(main, '#rng button', 'click', (b) => { PROF.range = b.dataset.r; localStorage.setItem('ne_prof_range', PROF.range); rerender(); });
@@ -421,7 +599,8 @@
   }
 
   // Gráfica de línea (una serie) en SVG, con cruceta y valor al tocar/arrastrar
-  function lineChart(el, pts, unit) {
+  function lineChart(el, pts, unit, color) {
+    color = color || '#b026ff';
     if (!pts.length) { el.innerHTML = '<p class="muted small" style="margin:12px 0 4px">Sin datos en este periodo.</p>'; return; }
     const W = Math.max(240, el.clientWidth), H = 170, L = 34, R = 10, T = 12, B = 24;
     const xs = pts.map((p) => parse(p.x).getTime()), ys = pts.map((p) => p.y);
@@ -436,12 +615,12 @@
     const xl = [0, pts.length - 1].filter((v, i, a) => a.indexOf(v) === i);
     const gid = 'g' + Math.random().toString(36).slice(2, 7);
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Evolución en ${esc(unit)}">
-      <defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#b026ff" stop-opacity=".28"/><stop offset="1" stop-color="#b026ff" stop-opacity="0"/></linearGradient></defs>
+      <defs><linearGradient id="${gid}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></linearGradient></defs>
       ${ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#2a2433" stroke-width="1"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" font-size="11" fill="#a39cae">${(+v.toFixed(dec)).toString().replace('.', ',')}</text>`).join('')}
       ${xl.map((i) => `<text x="${X(xs[i])}" y="${H - 6}" text-anchor="${i === 0 && pts.length > 1 ? 'start' : 'end'}" font-size="11" fill="#a39cae">${esc(fmtShort(pts[i].x))}</text>`).join('')}
-      ${pts.length > 1 ? `<path d="${area}" fill="url(#${gid})"/><path d="${path}" fill="none" stroke="#b026ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
-      ${pts.length <= 40 ? pts.map((p, i) => `<circle cx="${X(xs[i])}" cy="${Y(p.y)}" r="${i === pts.length - 1 ? 5 : 3}" fill="#b026ff" stroke="#0f0d14" stroke-width="2"/>`).join('') : `<circle cx="${X(xs[xs.length - 1])}" cy="${Y(ys[ys.length - 1])}" r="5" fill="#b026ff" stroke="#0f0d14" stroke-width="2"/>`}
-      <g class="hover" style="display:none"><line y1="${T}" y2="${H - B}" stroke="#fff" stroke-opacity=".5" stroke-dasharray="3 3"/><circle r="6" fill="#fff" stroke="#b026ff" stroke-width="3"/></g>
+      ${pts.length > 1 ? `<path d="${area}" fill="url(#${gid})"/><path d="${path}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+      ${pts.length <= 40 ? pts.map((p, i) => `<circle cx="${X(xs[i])}" cy="${Y(p.y)}" r="${i === pts.length - 1 ? 5 : 3}" fill="${color}" stroke="#0f0d14" stroke-width="2"/>`).join('') : `<circle cx="${X(xs[xs.length - 1])}" cy="${Y(ys[ys.length - 1])}" r="5" fill="${color}" stroke="#0f0d14" stroke-width="2"/>`}
+      <g class="hover" style="display:none"><line y1="${T}" y2="${H - B}" stroke="#fff" stroke-opacity=".5" stroke-dasharray="3 3"/><circle r="6" fill="#fff" stroke="${color}" stroke-width="3"/></g>
       <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent" style="touch-action:pan-y"/></svg><div class="tip" style="display:none"></div>`;
     const svg = el.querySelector('svg'), g = el.querySelector('.hover'), tip = el.querySelector('.tip');
     const show = (ev) => {

@@ -25,6 +25,9 @@
   const numify = (m) => { MFIELDS.forEach((k) => { if (m[k] != null) m[k] = +m[k]; }); return m; };
   const cleanMeasure = (m) => { const r = { fecha: m.fecha, nota: m.nota || null }; MFIELDS.forEach((k) => (r[k] = m[k] || null)); return r; };
 
+  const numC = (c) => Object.assign(c, { objetivo: c.objetivo == null ? null : +c.objetivo });
+  const cleanChallenge = (c) => ({ nombre: c.nombre, unidad: c.unidad || 'reps', mejor: c.mejor === 'menos' ? 'menos' : 'mas', objetivo: c.objetivo || null, color: c.color || '#b026ff', activo: c.activo !== false });
+
   // ---------------------------------------------------------------- SUPABASE
   function supabaseApi() {
     // persistSession: la sesión queda guardada en el móvil y se renueva sola
@@ -84,6 +87,26 @@
         return ok(await sb.from('medidas').upsert(row, { onConflict: 'user_id,fecha' }).select().single());
       },
       async deleteMeasure(id) { ok(await sb.from('medidas').delete().eq('id', id)); },
+      // Retos
+      async challenges() { return ok(await sb.from('retos').select('*').order('created_at')).map(numC); },
+      async saveChallenge(c) {
+        const row = cleanChallenge(c);
+        return c.id ? ok(await sb.from('retos').update(row).eq('id', c.id).select().single()) : ok(await sb.from('retos').insert(row).select().single());
+      },
+      async deleteChallenge(id) { ok(await sb.from('retos').delete().eq('id', id)); },
+      async challengeLogs(opts) {
+        let q = sb.from('retos_registros').select('*').order('fecha');
+        if (opts.reto_id) q = q.eq('reto_id', opts.reto_id);
+        if (opts.from) q = q.gte('fecha', opts.from);
+        if (opts.to) q = q.lte('fecha', opts.to);
+        return ok(await q).map((l) => Object.assign(l, { valor: +l.valor }));
+      },
+      async saveLog(l) {
+        const row = { reto_id: l.reto_id, fecha: l.fecha, valor: l.valor, nota: l.nota || null };
+        if (l.id) return ok(await sb.from('retos_registros').update(row).eq('id', l.id).select().single());
+        return ok(await sb.from('retos_registros').upsert(row, { onConflict: 'reto_id,fecha' }).select().single());
+      },
+      async deleteLog(id) { ok(await sb.from('retos_registros').delete().eq('id', id)); },
     };
   }
 
@@ -119,6 +142,15 @@
         const t = 17 - i;
         d.medidas.push({ id: uid(), fecha: iso(x), peso_kg: Math.round((82.4 - t * 0.22 + Math.sin(t * 1.7) * 0.4) * 10) / 10,
           grasa_pct: Math.round((19.5 - t * 0.16 + Math.cos(t * 1.3) * 0.3) * 10) / 10, cintura_cm: t % 4 === 0 ? Math.round((86 - t * 0.2) * 10) / 10 : null });
+      }
+    }
+    if (!d.retos) {
+      const rid = uid(); d.retos = [{ id: rid, nombre: 'Flexiones', unidad: 'reps', mejor: 'mas', objetivo: 50, color: '#b026ff', activo: true }];
+      d.logs = []; const now = new Date();
+      for (let i = 40; i >= 0; i--) {
+        if (i % 3 === 1) continue;
+        const x = new Date(now); x.setDate(now.getDate() - i);
+        d.logs.push({ id: uid(), reto_id: rid, fecha: iso(x), valor: Math.round(28 + (40 - i) * 0.45 + Math.sin(i) * 2) });
       }
     }
     save();
@@ -157,6 +189,24 @@
         save(); return row;
       },
       async deleteMeasure(id) { d.medidas = d.medidas.filter((m) => m.id !== id); save(); },
+      async challenges() { return d.retos.map((c) => Object.assign({}, c)); },
+      async saveChallenge(c) {
+        const row = cleanChallenge(c);
+        if (c.id) { const x = d.retos.find((y) => y.id === c.id); Object.assign(x, row); save(); return x; }
+        const x = Object.assign({ id: uid() }, row); d.retos.push(x); save(); return x;
+      },
+      async deleteChallenge(id) { d.retos = d.retos.filter((c) => c.id !== id); d.logs = d.logs.filter((l) => l.reto_id !== id); save(); },
+      async challengeLogs(o) {
+        return d.logs.filter((l) => (!o.reto_id || l.reto_id === o.reto_id) && (!o.from || l.fecha >= o.from) && (!o.to || l.fecha <= o.to))
+          .sort((a, b) => a.fecha.localeCompare(b.fecha)).map((l) => Object.assign({}, l));
+      },
+      async saveLog(l) {
+        const row = { reto_id: l.reto_id, fecha: l.fecha, valor: l.valor, nota: l.nota || null };
+        const x = d.logs.find((y) => (l.id && y.id === l.id) || (!l.id && y.reto_id === l.reto_id && y.fecha === l.fecha));
+        if (x) Object.assign(x, row); else d.logs.push(Object.assign({ id: uid() }, row));
+        save(); return row;
+      },
+      async deleteLog(id) { d.logs = d.logs.filter((l) => l.id !== id); save(); },
       reset() { localStorage.removeItem(KEY); },
     };
   }
