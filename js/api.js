@@ -28,6 +28,13 @@
   const numC = (c) => Object.assign(c, { objetivo: c.objetivo == null ? null : +c.objetivo });
   const cleanChallenge = (c) => ({ nombre: c.nombre, unidad: c.unidad || 'reps', mejor: c.mejor === 'menos' ? 'menos' : 'mas', objetivo: c.objetivo || null, color: c.color || '#b026ff', activo: c.activo !== false });
 
+  const cleanExercise = (e) => ({
+    nombre: String(e.nombre || '').trim().slice(0, 160), categorias: e.categorias || [], tags: (e.tags || []).map((t) => String(t).toLowerCase()),
+    video: e.video && /^https:\/\//.test(e.video) ? e.video : null, mono: !!e.mono, fuente: e.fuente || null,
+    fase: e.fase || null, nivel: e.nivel || null, series: e.series || null, descripcion: e.descripcion || null, tips: e.tips || null, ejecucion: e.ejecucion || null,
+    favorito: !!e.favorito, notas: e.notas || null,
+  });
+
   // ---------------------------------------------------------------- SUPABASE
   function supabaseApi() {
     // persistSession: la sesión queda guardada en el móvil y se renueva sola
@@ -107,6 +114,30 @@
         return ok(await sb.from('retos_registros').upsert(row, { onConflict: 'reto_id,fecha' }).select().single());
       },
       async deleteLog(id) { ok(await sb.from('retos_registros').delete().eq('id', id)); },
+      // Biblioteca de ejercicios
+      async exercises() {
+        const all = []; const page = 1000;
+        for (let i = 0; ; i += page) {
+          const rows = ok(await sb.from('ejercicios').select('*').order('nombre').range(i, i + page - 1));
+          all.push(...rows); if (rows.length < page) break;
+        }
+        return all;
+      },
+      async saveExercise(e) {
+        const row = cleanExercise(e);
+        return e.id ? ok(await sb.from('ejercicios').update(row).eq('id', e.id).select().single()) : ok(await sb.from('ejercicios').insert(row).select().single());
+      },
+      async deleteExercise(id) { ok(await sb.from('ejercicios').delete().eq('id', id)); },
+      // Importa en bloques; los que ya existen (mismo nombre) no se tocan
+      async importExercises(list, onProgress) {
+        const u = await this.user(); let done = 0;
+        for (let i = 0; i < list.length; i += 300) {
+          const chunk = list.slice(i, i + 300).map((e) => Object.assign({ user_id: u.id }, cleanExercise(e)));
+          const { error } = await sb.from('ejercicios').upsert(chunk, { onConflict: 'user_id,nombre', ignoreDuplicates: true });
+          if (error) throw new Error(error.message);
+          done += chunk.length; if (onProgress) onProgress(done, list.length);
+        }
+      },
     };
   }
 
@@ -143,6 +174,24 @@
         d.medidas.push({ id: uid(), fecha: iso(x), peso_kg: Math.round((82.4 - t * 0.22 + Math.sin(t * 1.7) * 0.4) * 10) / 10,
           grasa_pct: Math.round((19.5 - t * 0.16 + Math.cos(t * 1.3) * 0.3) * 10) / 10, cintura_cm: t % 4 === 0 ? Math.round((86 - t * 0.2) * 10) / 10 : null });
       }
+    }
+    if (!d.ejercicios) {
+      // Unos ejercicios genéricos de ejemplo (la biblioteca real se importa desde Ajustes)
+      const E = (nombre, categorias, tags, extra) => Object.assign({ id: uid(), nombre, categorias, tags, video: null, mono: false, fuente: 'Demo', favorito: false }, extra || {});
+      d.ejercicios = [
+        E('Sentadilla con barra', ['Dominante rodilla'], ['barra', 'cuadriceps', 'rodilla', 'sentadilla']),
+        E('Peso muerto rumano', ['Dominante cadera'], ['barra', 'cadera', 'isquios', 'pesomuerto'], { favorito: true }),
+        E('Press banca', ['Empujes'], ['barra', 'pecho', 'press']),
+        E('Dominadas', ['Tracciones'], ['dominada', 'espalda']),
+        E('Plancha frontal', ['Abdomen'], ['core', 'isometrico']),
+        E('Curl de bíceps con mancuernas', ['Brazo', 'Monoarticulares'], ['biceps', 'mancuerna', 'monoarticular'], { mono: true }),
+        E('Elevación de talones a una pierna', ['Tobillo / pie'], ['gemelos', 'tobillo', 'unilateral']),
+        E('Movilidad de tobillo en pared', ['Movilidad'], ['movilidad', 'tobillo']),
+        E('Pogo jumps', ['Pliometría'], ['n1', 'pliometria', 'salto', 'tobillo'], { fase: 'Tobillo', nivel: 1, series: '3-4 series de 10-15 s, descanso 30-60 s', descripcion: 'Rebotes rápidos con rodillas casi fijas.' }),
+        E('Box jump', ['Pliometría'], ['cajon', 'cea', 'explosivo', 'n1', 'pliometria', 'salto'], { fase: 'CEA', nivel: 1 }),
+        E('Zancada búlgara', ['Dominante rodilla'], ['cuadriceps', 'mancuerna', 'rodilla', 'unilateral', 'zancada']),
+        E('Face pull en polea', ['Hombro'], ['hombro', 'polea', 'espalda']),
+      ];
     }
     if (!d.retos) {
       const rid = uid(); d.retos = [{ id: rid, nombre: 'Flexiones', unidad: 'reps', mejor: 'mas', objetivo: 50, color: '#b026ff', activo: true }];
@@ -207,6 +256,19 @@
         save(); return row;
       },
       async deleteLog(id) { d.logs = d.logs.filter((l) => l.id !== id); save(); },
+      async exercises() { return d.ejercicios.slice().sort((a, b) => a.nombre.localeCompare(b.nombre)).map((e) => Object.assign({}, e)); },
+      async saveExercise(e) {
+        const row = cleanExercise(e);
+        if (e.id) { const x = d.ejercicios.find((y) => y.id === e.id); Object.assign(x, row); save(); return x; }
+        const x = Object.assign({ id: uid() }, row); d.ejercicios.push(x); save(); return x;
+      },
+      async deleteExercise(id) { d.ejercicios = d.ejercicios.filter((e) => e.id !== id); save(); },
+      async importExercises(list, onProgress) {
+        const names = new Set(d.ejercicios.map((e) => e.nombre));
+        list.forEach((e) => { if (!names.has(e.nombre)) { d.ejercicios.push(Object.assign({ id: uid() }, cleanExercise(e))); names.add(e.nombre); } });
+        try { save(); } catch (err) { throw new Error('No cabe en el almacenamiento del navegador'); }
+        if (onProgress) onProgress(list.length, list.length);
+      },
       reset() { localStorage.removeItem(KEY); },
     };
   }

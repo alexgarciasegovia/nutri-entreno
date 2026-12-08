@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '4.0 · fase 4';
+  const VERSION = '5.0 · fase 5';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -140,9 +140,7 @@
   function viewNutrition(main) {
     main.innerHTML = demoBanner() + soon(I.nutri, 'Nutrición', 'Aquí irá tu plan de alimentación con la información de tu nutricionista.', 9);
   }
-  function viewLibrary(main) {
-    main.innerHTML = demoBanner() + soon(I.bib, 'Biblioteca de ejercicios', 'Unos 1.470 ejercicios con vídeo, buscador y hashtags combinables como #tobillo #pliometria.', 5);
-  }
+
 
   // ---------------------------------------------------------------- FECHAS
   const pad = (n) => String(n).padStart(2, '0');
@@ -380,6 +378,151 @@
       };
       const del = s.querySelector('#del');
       if (del) del.onclick = () => confirmSheet('¿Borrar ' + sp.nombre + '?', 'Si ya tiene entrenos apuntados no se puede borrar: desmarca «Mostrar al apuntar entrenos» para ocultarlo.', 'Borrar', async () => { await API.deleteSport(sp.id); toast('Deporte borrado'); done(); });
+    });
+  }
+
+  // ---------------------------------------------------------------- BIBLIOTECA
+  const BIB = { q: '', cat: '', fav: false, vid: false, limit: 60, list: null };
+  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const YT = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+
+  function parseQuery(q) {
+    const tags = [], words = [];
+    norm(q).split(/\s+/).filter(Boolean).forEach((t) => { if (t.startsWith('#')) { if (t.length > 1) tags.push(t.slice(1)); } else words.push(t); });
+    return { tags, words };
+  }
+  function filterExercises(list) {
+    const { tags, words } = parseQuery(BIB.q);
+    return list.filter((e) => {
+      if (BIB.fav && !e.favorito) return false;
+      if (BIB.vid && !e.video) return false;
+      if (BIB.cat && !(e.categorias || []).includes(BIB.cat)) return false;
+      const et = (e.tags || []).map(norm);
+      // Varios hashtags = el ejercicio tiene que tenerlos TODOS (un # a medio escribir vale como prefijo)
+      if (!tags.every((t, i) => et.some((x) => x === t || (i === tags.length - 1 && x.startsWith(t))))) return false;
+      const n = norm(e.nombre);
+      return words.every((w) => n.includes(w) || et.includes(w));
+    });
+  }
+
+  async function viewLibrary(main) {
+    if (!BIB.list) { main.innerHTML = '<div class="splash" style="min-height:40vh"><img src="assets/icon-192.png" alt="" style="width:56px"></div>'; try { BIB.list = await API.exercises(); } catch (e) { fail(e); BIB.list = []; } }
+    const all = BIB.list;
+    if (!all.length) {
+      main.innerHTML = demoBanner() + `<div class="empty-state"><div class="ic">${I.bib}</div><h3 style="color:#fff;margin-bottom:6px">Tu biblioteca está vacía</h3>
+        <p style="margin:0 0 12px">Importa el archivo <b>importar_biblioteca.json</b> con tus 1.472 ejercicios, o crea los tuyos.</p>
+        <button class="btn primary" id="imp">Importar biblioteca</button> <button class="btn" id="newx" style="margin-top:8px">＋ Ejercicio</button></div>`;
+      main.querySelector('#imp').onclick = () => importLibrary(() => viewLibrary(main));
+      main.querySelector('#newx').onclick = () => exerciseSheet({ categorias: [], tags: [] }, () => viewLibrary(main));
+      return;
+    }
+    const cats = [...new Set(all.flatMap((e) => e.categorias || []))].sort((a, b) => a.localeCompare(b));
+    main.innerHTML = demoBanner() + `<div class="searchbox"><input id="q" type="search" placeholder="Busca o escribe #tobillo #pliometria" value="${esc(BIB.q)}" autocomplete="off" autocapitalize="none" spellcheck="false"><button id="clr" class="${BIB.q ? '' : 'hidden'}" aria-label="Borrar búsqueda">✕</button></div>
+      <div class="tagsug" id="sug"></div>
+      <div class="row filters"><select id="cat"><option value="">Todas las categorías</option>${cats.map((c) => `<option ${c === BIB.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+        <button class="chip ${BIB.fav ? 'on' : ''}" id="fav">★ Favoritos</button><button class="chip ${BIB.vid ? 'on' : ''}" id="vid">${YT} Vídeo</button></div>
+      <div class="row" style="justify-content:space-between;margin:6px 0 8px"><span class="muted small" id="count"></span><button class="btn sm ghost" id="newx">＋ Ejercicio</button></div>
+      <div id="res"></div>`;
+    const $q = main.querySelector('#q'), $res = main.querySelector('#res'), $sug = main.querySelector('#sug');
+    const tagCount = {}; all.forEach((e) => (e.tags || []).forEach((t) => (tagCount[t] = (tagCount[t] || 0) + 1)));
+    const popular = Object.keys(tagCount).sort((a, b) => tagCount[b] - tagCount[a]);
+    const renderSug = () => {
+      const last = BIB.q.split(/\s+/).pop() || '';
+      const used = parseQuery(BIB.q).tags;
+      const pref = last.startsWith('#') ? norm(last.slice(1)) : null;
+      // Sugerencias: si escribes #to… muestra los que empiezan así; si no, los hashtags más usados en los resultados
+      let opts;
+      if (pref !== null) opts = popular.filter((t) => norm(t).startsWith(pref) && norm(t) !== pref && !used.includes(t));
+      else { const cnt = {}; filterExercises(all).forEach((e) => (e.tags || []).forEach((t) => { if (!used.includes(t)) cnt[t] = (cnt[t] || 0) + 1; })); opts = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]); }
+      $sug.innerHTML = opts.slice(0, 14).map((t) => `<button data-tag="${esc(t)}">#${esc(t)}</button>`).join('');
+      on($sug, '[data-tag]', 'click', (b) => {
+        const parts = BIB.q.split(/\s+/).filter(Boolean);
+        if (parts.length && parts[parts.length - 1].startsWith('#')) parts.pop();
+        parts.push('#' + b.dataset.tag); BIB.q = parts.join(' ') + ' '; $q.value = BIB.q; BIB.limit = 60; refresh(); $q.focus();
+      });
+    };
+    const renderRes = () => {
+      const res = filterExercises(all);
+      main.querySelector('#count').textContent = res.length === 1 ? '1 ejercicio' : res.length.toLocaleString('es-ES') + ' ejercicios';
+      $res.innerHTML = res.length ? `<div class="exlist">${res.slice(0, BIB.limit).map(exRow).join('')}</div>${res.length > BIB.limit ? `<button class="btn ghost block" id="more" style="margin-top:8px">Ver más (${res.length - BIB.limit})</button>` : ''}`
+        : '<div class="empty-state">Ningún ejercicio coincide.<br><span class="small">Prueba con menos hashtags o quita filtros.</span></div>';
+      on($res, '[data-x]', 'click', (b) => exerciseSheet(all.find((e) => e.id === b.dataset.x), () => viewLibrary(main)));
+      on($res, '[data-fv]', 'click', async (b) => {
+        const e = all.find((x) => x.id === b.dataset.fv); e.favorito = !e.favorito; b.classList.toggle('on', e.favorito);
+        try { await API.saveExercise(e); } catch (err) { e.favorito = !e.favorito; b.classList.toggle('on', e.favorito); fail(err); }
+      });
+      const m = $res.querySelector('#more'); if (m) m.onclick = () => { BIB.limit += 60; renderRes(); };
+    };
+    const refresh = () => { main.querySelector('#clr').classList.toggle('hidden', !BIB.q); renderSug(); renderRes(); };
+    let t; $q.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { BIB.q = $q.value; BIB.limit = 60; refresh(); }, 120); });
+    main.querySelector('#clr').onclick = () => { BIB.q = ''; $q.value = ''; refresh(); };
+    main.querySelector('#cat').onchange = (e) => { BIB.cat = e.target.value; BIB.limit = 60; refresh(); };
+    main.querySelector('#fav').onclick = (e) => { BIB.fav = !BIB.fav; e.currentTarget.classList.toggle('on', BIB.fav); refresh(); };
+    main.querySelector('#vid').onclick = (e) => { BIB.vid = !BIB.vid; e.currentTarget.classList.toggle('on', BIB.vid); refresh(); };
+    main.querySelector('#newx').onclick = () => exerciseSheet({ categorias: [], tags: [] }, () => viewLibrary(main));
+    refresh();
+  }
+
+  function exRow(e) {
+    return `<div class="exrow"><button class="exmain" data-x="${e.id}"><b>${esc(e.nombre)}</b><span class="tags">${(e.tags || []).slice(0, 5).map((t) => `<i>#${esc(t)}</i>`).join('')}</span></button>
+      ${e.video ? `<a class="yt" href="${esc(e.video)}" target="_blank" rel="noopener" aria-label="Ver vídeo">${YT}</a>` : ''}
+      <button class="fv ${e.favorito ? 'on' : ''}" data-fv="${e.id}" aria-label="Favorito">★</button></div>`;
+  }
+
+  function exerciseSheet(e, done) {
+    e = Object.assign({}, e, { tags: (e.tags || []).slice(), categorias: (e.categorias || []).slice() });
+    const plio = e.fase || e.series || e.descripcion || e.tips || e.ejecucion;
+    const paintTags = (s) => { s.querySelector('#tg').innerHTML = e.tags.map((t) => `<button type="button" class="tagx" data-rm="${esc(t)}">#${esc(t)} ✕</button>`).join('') || '<span class="muted small">Sin hashtags</span>';
+      on(s, '[data-rm]', 'click', (b) => { e.tags = e.tags.filter((x) => x !== b.dataset.rm); paintTags(s); }); };
+    sheet(`<h2>${e.id ? 'Ejercicio' : 'Nuevo ejercicio'}</h2><form id="f">
+      <label class="field"><span>Nombre</span><input id="nombre" maxlength="160" value="${esc(e.nombre || '')}" required></label>
+      ${e.video ? `<a class="btn block ytbtn" href="${esc(e.video)}" target="_blank" rel="noopener">${YT} Ver vídeo en YouTube</a>` : ''}
+      <label class="field" style="margin-top:12px"><span>Enlace de vídeo (opcional)</span><input id="video" type="url" inputmode="url" placeholder="https://youtu.be/…" value="${esc(e.video || '')}"></label>
+      ${e.categorias.length ? `<p class="small muted" style="margin:0 0 10px">Categorías: ${esc(e.categorias.join(' · '))}</p>` : ''}
+      <div class="field"><span>Hashtags</span><div class="tagwrap" id="tg"></div>
+        <div class="row" style="margin-top:8px"><input id="newtag" class="grow inp" placeholder="añadir hashtag" autocapitalize="none"><button type="button" class="btn sm" id="addtag">Añadir</button></div></div>
+      ${plio ? `<div class="plio">${e.fase ? `<p><span class="badge">${esc(e.fase)}</span> ${e.nivel ? `<span class="badge">Nivel ${e.nivel}</span>` : ''}</p>` : ''}
+        ${e.descripcion ? `<p>${esc(e.descripcion)}</p>` : ''}${e.series ? `<p><b>Series y descanso:</b> ${esc(e.series)}</p>` : ''}
+        ${e.tips ? `<p><b>Tips:</b> ${esc(e.tips)}</p>` : ''}${e.ejecucion ? `<p><b>Cómo hacerlo:</b> ${esc(e.ejecucion)}</p>` : ''}</div>` : ''}
+      <label class="field"><span>Mis notas</span><textarea id="notas" rows="3" maxlength="2000" placeholder="Ej.: evitar si molesta el hombro">${esc(e.notas || '')}</textarea></label>
+      <label class="check"><input type="checkbox" id="fav" ${e.favorito ? 'checked' : ''}> ★ Favorito</label>
+      <button class="btn primary block" id="save" style="margin-top:10px">Guardar</button>
+      ${e.id ? '<button type="button" class="btn danger block" id="del" style="margin-top:8px">Borrar ejercicio</button>' : ''}</form>`, (s) => {
+      paintTags(s);
+      const add = () => { const v = norm(s.querySelector('#newtag').value).replace(/^#/, '').replace(/[^a-z0-9ñ_-]/g, ''); if (v && !e.tags.includes(v)) e.tags.push(v); s.querySelector('#newtag').value = ''; paintTags(s); };
+      s.querySelector('#addtag').onclick = add;
+      s.querySelector('#newtag').onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); add(); } };
+      s.querySelector('#f').onsubmit = async (ev) => {
+        ev.preventDefault();
+        const v = s.querySelector('#video').value.trim();
+        if (v && !/^https:\/\//.test(v)) return toast('El enlace debe empezar por https://', true);
+        if (s.querySelector('#newtag').value.trim()) add();
+        const b = s.querySelector('#save'); b.disabled = true;
+        try {
+          await API.saveExercise(Object.assign(e, { nombre: s.querySelector('#nombre').value.trim(), video: v || null, notas: s.querySelector('#notas').value.trim() || null, favorito: s.querySelector('#fav').checked, fuente: e.fuente || 'Propio' }));
+          BIB.list = null; closeSheet(); toast('Ejercicio guardado'); done();
+        } catch (err) { fail(err); b.disabled = false; }
+      };
+      const del = s.querySelector('#del');
+      if (del) del.onclick = () => confirmSheet('¿Borrar ' + e.nombre + '?', 'Se quitará de tu biblioteca.', 'Borrar', async () => { await API.deleteExercise(e.id); BIB.list = null; toast('Ejercicio borrado'); done(); });
+    });
+  }
+
+  function importLibrary(done) {
+    sheet(`<h2>Importar biblioteca</h2><p class="muted">Elige el archivo <b>importar_biblioteca.json</b>. Los ejercicios que ya tengas con el mismo nombre no se tocan.</p>
+      <label class="btn primary block"><input type="file" id="file" accept=".json,application/json" hidden>Elegir archivo</label><p class="small muted" id="st" style="margin-top:10px"></p>`, (s) => {
+      s.querySelector('#file').onchange = async (ev) => {
+        const f = ev.target.files[0]; if (!f) return;
+        const st = s.querySelector('#st');
+        try {
+          const data = JSON.parse(await f.text());
+          const list = Array.isArray(data) ? data : data.ejercicios;
+          if (!Array.isArray(list) || !list.length || !list[0].nombre) throw new Error('El archivo no tiene el formato esperado');
+          st.textContent = 'Importando…';
+          await API.importExercises(list, (n, t) => (st.textContent = `Importando ${n} de ${t}…`));
+          BIB.list = null; closeSheet(); toast(list.length + ' ejercicios importados'); done();
+        } catch (err) { st.textContent = ''; fail(err); }
+      };
     });
   }
 
@@ -650,6 +793,8 @@
       ${hasPin ? '<button class="list-item" id="nopin"><span class="grow"><b>Quitar PIN</b></span><span class="chev">' + I.chev + '</span></button>' : ''}
       <div class="section-title">Deportes</div>
       <div id="sports"></div>
+      <div class="section-title">Biblioteca</div>
+      <button class="list-item" id="implib"><span class="grow"><b>Importar biblioteca de ejercicios</b><br><span class="muted small">Desde el archivo importar_biblioteca.json</span></span><span class="chev">${I.chev}</span></button>
       <div class="section-title">Modo demo</div>
       ${API.demo
         ? (API.configured ? '<button class="btn block" id="exitdemo">Salir del modo demo</button>' : '<div class="card muted small">La app aún no está conectada a Supabase, así que funciona solo en modo demo.</div>') + '<button class="btn ghost block" id="resetdemo" style="margin-top:8px">Borrar datos de prueba</button>'
@@ -658,6 +803,7 @@
       <p class="muted small" style="text-align:center;margin-top:24px">Nutri Entreno · v${VERSION}</p>`;
     const q = (s) => main.querySelector(s);
     sportsSection(q('#sports'));
+    q('#implib').onclick = () => importLibrary(() => { location.hash = 'biblioteca'; });
     q('#pin').onclick = () => pinSetupSheet(() => viewSettings(main));
     if (q('#nopin')) q('#nopin').onclick = () => { localStorage.removeItem(PIN_KEY); toast('PIN quitado'); viewSettings(main); };
     if (q('#exitdemo')) q('#exitdemo').onclick = () => API.exitDemo();

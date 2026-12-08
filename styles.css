@@ -197,3 +197,32 @@ details[open] summary { color: #fff; }
 .reto-open .stat { display: block; }
 .pbar { display: block; height: 6px; border-radius: 6px; background: var(--surface-2); margin: 10px 0 6px; overflow: hidden; }
 .pbar i { display: block; height: 100%; background: var(--c); box-shadow: 0 0 8px var(--c); border-radius: 6px; }
+
+/* ---------- biblioteca ---------- */
+.searchbox { position: relative; }
+.searchbox input { width: 100%; min-height: 46px; padding: 10px 40px 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); font-size: 16px; outline: none; }
+.searchbox input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.searchbox input::-webkit-search-cancel-button { display: none; }
+.searchbox button { position: absolute; right: 6px; top: 6px; width: 34px; height: 34px; border: 0; background: none; color: var(--muted); font-size: 16px; }
+.tagsug { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 4px; scrollbar-width: none; }
+.tagsug::-webkit-scrollbar { display: none; }
+.tagsug button, .tagx { flex: none; border: 1px solid var(--accent); background: var(--accent-soft); color: #fff; border-radius: 99px; padding: 5px 10px; font-size: 13px; }
+.filters { margin-top: 6px; flex-wrap: wrap; }
+.filters select { flex: 1 1 150px; min-width: 0; min-height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); padding: 0 8px; font-size: 14px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); background: var(--surface); border-radius: 99px; padding: 7px 11px; font-size: 13px; white-space: nowrap; }
+.chip.on { background: var(--accent); border-color: var(--accent); box-shadow: var(--glow); }
+.exlist { display: flex; flex-direction: column; gap: 6px; }
+.exrow { display: flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 4px 6px 4px 0; }
+.exmain { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 8px 4px 8px 12px; color: var(--text); }
+.exmain b { display: block; overflow-wrap: anywhere; font-weight: 600; }
+.exmain .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.exmain .tags i { font-style: normal; font-size: 11px; color: var(--muted); }
+.yt { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: #ff0033; color: #fff; }
+.fv { flex: none; width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line); background: none; color: var(--muted); font-size: 18px; }
+.fv.on { color: #f5b700; border-color: #f5b700; }
+.ytbtn { background: #ff0033; border-color: #ff0033; }
+.tagwrap { display: flex; flex-wrap: wrap; gap: 6px; }
+.inp { min-height: 38px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-size: 16px; outline: none; }
+.plio { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px; margin-bottom: 12px; font-size: 14px; }
+.plio p { margin: 8px 0; }
+.ytbtn, .yt { text-decoration: none; }
