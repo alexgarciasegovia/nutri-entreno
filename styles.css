@@ -263,3 +263,6 @@ details[open] summary { color: #fff; }
 .cmp figure { margin: 0; min-width: 0; }
 .cmp img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 12px; background: #000; }
 .cmp figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; text-align: center; }
+
+/* ---------- Fase 8 ---------- */
+[hidden] { display: none !important; }

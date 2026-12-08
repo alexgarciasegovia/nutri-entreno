@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '7.0 · fase 7';
+  const VERSION = '8.0 · fase 8';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -835,6 +835,170 @@
     });
   }
 
+  // ---------------------------------------------------------------- INFORMES PDF (jsPDF, se carga solo al usarlo)
+  const REP_RANGES = [['7', 'Semana', 7], ['30', 'Mes', 30], ['90', '3 meses', 90], ['365', 'Año', 365], ['x', 'Fechas', 0]];
+  function loadJsPDF() {
+    if (window.jspdf) return Promise.resolve();
+    return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'vendor/jspdf.umd.min.js?v=1'; sc.onload = res; sc.onerror = () => rej(new Error('No se ha podido cargar el generador de PDF')); document.head.appendChild(sc); });
+  }
+  function reportSheet() {
+    const R = { r: localStorage.getItem('ne_rep_r') || '30', from: addDays(today(), -29), to: today(), ent: true, ser: true, ret: true, cuerpo: true };
+    sheet(`<h2>Informe PDF</h2><form id="f">
+      <div class="field"><span>Periodo</span><div class="chips" id="rr">${REP_RANGES.map((x) => `<button type="button" class="chip ${x[0] === R.r ? 'on' : ''}" data-r="${x[0]}">${x[1]}</button>`).join('')}</div></div>
+      <div class="grid2" id="fx" ${R.r === 'x' ? '' : 'hidden'}><label class="field"><span>Desde</span><input type="date" id="from" value="${R.from}"></label><label class="field"><span>Hasta</span><input type="date" id="to" value="${R.to}"></label></div>
+      <div class="field"><span>Qué incluir</span>
+        <label class="check"><input type="checkbox" id="ent" checked> Entrenos y resumen por deporte</label>
+        <label class="check"><input type="checkbox" id="ser" checked> Ejercicios y series de cada entreno</label>
+        <label class="check"><input type="checkbox" id="ret" checked> Retos</label>
+        <label class="check"><input type="checkbox" id="cuerpo" checked> Peso y % de grasa</label></div>
+      <button class="btn primary block" id="go">Crear PDF</button></form>`, (s) => {
+      on(s, '#rr button', 'click', (b) => { R.r = b.dataset.r; localStorage.setItem('ne_rep_r', R.r); s.querySelectorAll('#rr button').forEach((x) => x.classList.toggle('on', x === b)); s.querySelector('#fx').hidden = R.r !== 'x'; });
+      s.querySelector('#f').onsubmit = async (e) => {
+        e.preventDefault(); const b = s.querySelector('#go'); b.disabled = true; b.textContent = 'Creando…';
+        ['ent', 'ser', 'ret', 'cuerpo'].forEach((k) => (R[k] = s.querySelector('#' + k).checked));
+        if (R.r === 'x') { R.from = s.querySelector('#from').value; R.to = s.querySelector('#to').value; if (!R.from || !R.to || R.from > R.to) { b.disabled = false; b.textContent = 'Crear PDF'; return toast('Revisa las fechas', true); } }
+        else { R.to = today(); R.from = addDays(today(), -(+R.r - 1)); }
+        try { const out = await buildReport(R); pdfReadySheet(out); } catch (err) { fail(err); b.disabled = false; b.textContent = 'Crear PDF'; }
+      };
+    });
+  }
+
+  function pdfReadySheet({ blob, name }) {
+    const url = URL.createObjectURL(blob), file = typeof File === 'function' ? new File([blob], name, { type: 'application/pdf' }) : null;
+    const canShare = !!(file && navigator.canShare && navigator.canShare({ files: [file] }));
+    sheet(`<h2>PDF listo</h2><p class="muted small" style="margin-top:-6px;overflow-wrap:anywhere">${esc(name)} · ${Math.max(1, Math.round(blob.size / 1024))} KB</p>
+      <a class="btn primary block" id="open" href="${url}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Abrir PDF</a>
+      <a class="btn block" href="${url}" download="${esc(name)}" style="margin-top:8px;text-decoration:none;text-align:center">Descargar</a>
+      ${canShare ? '<button class="btn block" id="share" style="margin-top:8px">Compartir…</button>' : ''}`, (s) => {
+      const sh = s.querySelector('#share');
+      if (sh) sh.onclick = () => navigator.share({ files: [file], title: name }).catch(() => {});
+    });
+  }
+
+  const pdfTxt = (t) => String(t == null ? '' : t).replace(/[−–]/g, '-').replace(/★/g, '*').replace(/[^\x20-\x7E\xA0-\xFF—‘’“”•…€]/g, '').trim();
+  const hexRgb = (h) => { h = String(h || '#888888').replace('#', ''); if (h.length === 3) h = h.split('').map((c) => c + c).join(''); const n = parseInt(h, 16) || 0x888888; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+
+  async function buildReport(R) {
+    await loadJsPDF();
+    const [prof, sports, ws, chs, logs, ms] = await Promise.all([API.getProfile(), API.sports(), API.workouts(R.from, R.to), API.challenges(), API.challengeLogs({ from: R.from, to: R.to }), API.measures()]);
+    SPORTS = sports;
+    let sets = [];
+    if (R.ser && ws.length) { try { sets = await API.setsFor(ws.map((w) => w.id)); } catch (e) { sets = []; } }
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const W = 210, H = 297, M = 14, CW = W - 2 * M, ACC = [139, 61, 255], DARK = [20, 18, 26], MUT = [110, 106, 120], LINE = [225, 222, 232];
+    let y = 0, page = 1;
+    const T = (t, x, yy, o) => doc.text(pdfTxt(t), x, yy, o);
+    const font = (sz, st, col) => { doc.setFontSize(sz); doc.setFont('helvetica', st || 'normal'); doc.setTextColor.apply(doc, col || DARK); };
+    const footer = () => { font(8, 'normal', MUT); T('Nutri Entreno · ' + fmtShort(R.from) + ' - ' + fmtShort(R.to), M, H - 8); T('Pág. ' + page, W - M, H - 8, { align: 'right' }); };
+    const need = (h) => { if (y + h > H - 16) { footer(); doc.addPage(); page++; y = 16; } };
+    const title = (t, extra) => { need(16 + (extra || 0)); y += 4; doc.setFillColor.apply(doc, ACC); doc.rect(M, y - 4, 1.6, 6, 'F'); font(13, 'bold'); T(t, M + 4, y + 0.6); y += 7; };
+    const wrap = (t, w) => doc.splitTextToSize(pdfTxt(t), w);
+
+    // Cabecera
+    doc.setFillColor(12, 10, 18); doc.rect(0, 0, W, 34, 'F'); doc.setFillColor.apply(doc, ACC); doc.rect(0, 34, W, 1.4, 'F');
+    font(20, 'bold', [255, 255, 255]); T('Informe de entreno', M, 16);
+    font(10, 'normal', [205, 195, 230]); T((prof && prof.nombre ? prof.nombre + ' · ' : '') + fmtLong(R.from) + ' - ' + fmtLong(R.to) + ' ' + R.to.slice(0, 4), M, 25);
+    font(8, 'normal', [160, 150, 185]); T('Creado el ' + fmtLong(today()), W - M, 25, { align: 'right' });
+    y = 46;
+
+    // Resumen
+    const totalMin = ws.reduce((a, w) => a + (w.duracion_min || 0), 0), days = new Set(ws.map((w) => w.fecha)).size;
+    const boxes = [[ws.length, 'entrenos'], [days, 'días entrenados'], [hmShort(totalMin), 'tiempo total'], [logs.length, 'registros de retos']];
+    const bw = (CW - 9) / 4;
+    boxes.forEach((b, i) => { const x = M + i * (bw + 3); doc.setFillColor(246, 243, 252); doc.setDrawColor.apply(doc, LINE); doc.roundedRect(x, y, bw, 18, 2, 2, 'FD');
+      font(14, 'bold', ACC); T(String(b[0]), x + bw / 2, y + 8.5, { align: 'center' }); font(8, 'normal', MUT); T(b[1], x + bw / 2, y + 14, { align: 'center' }); });
+    y += 26;
+
+    if (R.ent) {
+      title('Entrenos por deporte');
+      const by = {}; ws.forEach((w) => { const x = (by[w.deporte_id] = by[w.deporte_id] || { n: 0, min: 0, km: 0 }); x.n++; x.min += w.duracion_min || 0; x.km += +w.distancia_km || 0; });
+      const rows = Object.entries(by).sort((a, b) => b[1].n - a[1].n);
+      if (!rows.length) { font(10, 'normal', MUT); T('Sin entrenos en este periodo.', M, y); y += 8; }
+      else {
+        const maxN = Math.max.apply(null, rows.map((r) => r[1].n));
+        rows.forEach(([id, x]) => { need(8); const s = sportById(id);
+          doc.setFillColor.apply(doc, hexRgb(s.color)); doc.circle(M + 1.5, y - 1.3, 1.5, 'F');
+          font(10, 'bold'); T(s.nombre, M + 5, y);
+          doc.setFillColor(238, 234, 246); doc.rect(M + 48, y - 3.2, 70, 3.6, 'F'); doc.setFillColor.apply(doc, hexRgb(s.color)); doc.rect(M + 48, y - 3.2, Math.max(1, 70 * x.n / maxN), 3.6, 'F');
+          font(9, 'normal', MUT); T(x.n + (x.n === 1 ? ' entreno' : ' entrenos') + ' · ' + hm(x.min) + (x.km ? ' · ' + x.km.toFixed(1).replace('.', ',') + ' km' : ''), W - M, y, { align: 'right' });
+          y += 7; });
+      }
+      y += 2;
+      title('Detalle de entrenos');
+      if (!ws.length) { font(10, 'normal', MUT); T('Sin entrenos en este periodo.', M, y); y += 8; }
+      ws.slice().sort((a, b) => (a.fecha + (a.hora || '')).localeCompare(b.fecha + (b.hora || ''))).forEach((w) => {
+        const s = sportById(w.deporte_id), ss = sets.filter((x) => x.entreno_id === w.id);
+        const bits = [w.hora, w.duracion_min ? hm(w.duracion_min) : null, w.distancia_km ? String(+w.distancia_km).replace('.', ',') + ' km' : null, w.intensidad ? 'Intensidad ' + w.intensidad + '/10' : null].filter(Boolean).join(' · ');
+        const exNames = [...new Set(ss.map((x) => x.orden + '|' + x.ejercicio_nombre))];
+        const noteL = w.notas ? wrap(w.notas, CW - 8) : [];
+        need(12 + noteL.length * 4 + (exNames.length ? 5 : 0));
+        doc.setDrawColor.apply(doc, LINE); doc.line(M, y - 4, W - M, y - 4);
+        doc.setFillColor.apply(doc, hexRgb(s.color)); doc.rect(M, y - 2.6, 1.4, 5, 'F');
+        font(10, 'bold'); T(fmtLong(w.fecha), M + 4, y); font(10, 'bold', hexRgb(s.color).map((c) => Math.min(c, 200))); T(s.nombre, M + 40, y);
+        font(9, 'normal', MUT); T(bits, W - M, y, { align: 'right' }); y += 5;
+        if (noteL.length) { font(9, 'italic', MUT); noteL.forEach((l) => { need(5); doc.text(l, M + 4, y); y += 4; }); }
+        exNames.forEach((k) => {
+          const rows = ss.filter((x) => x.orden + '|' + x.ejercicio_nombre === k).sort((a, b) => a.serie - b.serie);
+          const line = rows.map((x) => setTxt(x)).filter((t) => t !== '—').join('   ');
+          const nameL = wrap(rows[0].ejercicio_nombre, 62), setL = wrap(line || '-', CW - 70);
+          const h = Math.max(nameL.length, setL.length) * 4;
+          need(h + 1); font(9, 'bold'); doc.text(nameL, M + 4, y); font(9, 'normal', DARK); doc.text(setL, M + 70, y); y += h;
+        });
+        y += 4;
+      });
+    }
+
+    const chart = (pts, col, unit, dec) => {
+      need(46); const x0 = M + 10, w = CW - 12, h = 34, top = y;
+      const ys = pts.map((p) => p.y), lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys), pad = (hi - lo) * 0.15 || 1, a = lo - pad, b = hi + pad;
+      const t0 = parse(pts[0].x).getTime(), t1 = parse(pts[pts.length - 1].x).getTime() || t0 + 1;
+      const px = (d) => x0 + (t1 === t0 ? w / 2 : (parse(d).getTime() - t0) / (t1 - t0) * w), py = (v) => top + h - (v - a) / (b - a) * h;
+      doc.setDrawColor.apply(doc, LINE); doc.setLineWidth(0.2);
+      [a + (b - a) * 0.1, (a + b) / 2, b - (b - a) * 0.1].forEach((v) => { doc.line(x0, py(v), x0 + w, py(v)); font(7, 'normal', MUT); T((+v).toFixed(dec).replace('.', ','), x0 - 1.5, py(v) + 1, { align: 'right' }); });
+      doc.setDrawColor.apply(doc, col); doc.setLineWidth(0.7);
+      for (let i = 1; i < pts.length; i++) doc.line(px(pts[i - 1].x), py(pts[i - 1].y), px(pts[i].x), py(pts[i].y));
+      doc.setFillColor.apply(doc, col); pts.forEach((p) => doc.circle(px(p.x), py(p.y), pts.length > 40 ? 0.5 : 0.9, 'F'));
+      doc.setLineWidth(0.2); font(7, 'normal', MUT); T(fmtShort(pts[0].x), x0, top + h + 4); if (pts.length > 1) T(fmtShort(pts[pts.length - 1].x), x0 + w, top + h + 4, { align: 'right' });
+      y = top + h + 9;
+    };
+
+    if (R.ret) {
+      const act = chs.filter((c) => logs.some((l) => l.reto_id === c.id));
+      title('Retos', act.length ? 60 : 0);
+      if (!act.length) { font(10, 'normal', MUT); T('Sin registros de retos en este periodo.', M, y); y += 8; }
+      act.forEach((c) => {
+        const ls = logs.filter((l) => l.reto_id === c.id).sort((a, b) => a.fecha.localeCompare(b.fecha)), best = bestOf(c, ls);
+        need(ls.length > 1 ? 62 : 14); font(11, 'bold', hexRgb(c.color).map((v) => Math.min(v, 200))); T('* ' + c.nombre, M, y);
+        font(9, 'normal', MUT); T(ls.length + ' días · mejor: ' + fmtVal(best.valor) + ' ' + c.unidad + ' (' + fmtShort(best.fecha) + ')' + (c.objetivo ? ' · objetivo ' + fmtVal(c.objetivo) + ' ' + c.unidad : ''), W - M, y, { align: 'right' });
+        y += 5; font(9, 'normal', DARK); T('Primero: ' + fmtVal(ls[0].valor) + ' ' + c.unidad + '  ·  Último: ' + fmtVal(ls[ls.length - 1].valor) + ' ' + c.unidad, M, y); y += 4;
+        if (ls.length > 1) chart(ls.map((l) => ({ x: l.fecha, y: +l.valor })), hexRgb(c.color), c.unidad, Number.isInteger(+best.valor) ? 0 : 1); else y += 4;
+      });
+    }
+
+    if (R.cuerpo) {
+      const inR = ms.filter((m) => m.fecha >= R.from && m.fecha <= R.to);
+      title('Peso y % de grasa', inR.length > 1 ? 56 : 0);
+      if (!inR.length) { font(10, 'normal', MUT); T('Sin registros en este periodo.', M, y); y += 8; }
+      [['peso_kg', 'Peso', 'kg'], ['grasa_pct', 'Grasa corporal', '%']].forEach(([k, lab, u]) => {
+        const pts = inR.filter((m) => m[k] != null).map((m) => ({ x: m.fecha, y: +m[k] }));
+        if (!pts.length) return;
+        const d = pts[pts.length - 1].y - pts[0].y;
+        need(pts.length > 1 ? 58 : 12); font(11, 'bold'); T(lab, M, y);
+        font(9, 'normal', MUT); T(num(pts[0].y, 1) + ' ' + u + '  ->  ' + num(pts[pts.length - 1].y, 1) + ' ' + u + (pts.length > 1 ? '   (' + (d > 0 ? '+' : d < 0 ? '-' : '±') + num(Math.abs(d), 1) + ' ' + u + ')' : ''), W - M, y, { align: 'right' });
+        y += 4; if (pts.length > 1) chart(pts, ACC, u, 1); else y += 4;
+      });
+      if (inR.length) {
+        need(14); font(9, 'bold', MUT); const cols = [['fecha', 'Fecha', M], ['peso_kg', 'Peso (kg)', M + 52], ['grasa_pct', 'Grasa (%)', M + 82], ['cintura_cm', 'Cintura (cm)', M + 112], ['nota', 'Nota', M + 142]];
+        cols.forEach((c) => T(c[1], c[2], y)); y += 2; doc.setDrawColor.apply(doc, LINE); doc.line(M, y, W - M, y); y += 4;
+        inR.slice().reverse().forEach((m) => { need(6); font(9, 'normal');
+          cols.forEach((c) => T(c[0] === 'fecha' ? fmtLong(m.fecha) : c[0] === 'nota' ? (doc.splitTextToSize(pdfTxt(m.nota || ''), W - M - c[2])[0] || '') : num(m[c[0]], 1).replace('–', '-'), c[2], y)); y += 5; });
+      }
+    }
+    footer();
+    return { blob: doc.output('blob'), name: 'informe-entreno-' + R.from + '_' + R.to + '.pdf' };
+  }
+
   async function viewProfile(main) {
     main.innerHTML = '<div class="splash" style="min-height:40vh"><img src="assets/icon-192.png" alt="" style="width:56px"></div>';
     let p = {}, ms = [], ws = [], chs = [], logs = [];
@@ -863,7 +1027,7 @@
           <div class="stat"><b>${age(p.fecha_nacimiento) ?? '–'}</b><span>años</span></div>
           <div class="stat"><b>${lw ? num(lw.peso_kg, 1) : '–'}</b><span>kg</span></div>
         </div>
-        <button class="btn block" id="edit" style="margin-top:12px">Editar perfil</button></div>
+        <div class="row" style="margin-top:12px"><button class="btn grow" id="edit">Editar perfil</button><button class="btn grow" id="pdf">Informe PDF</button></div></div>
 
       <div class="section-title">Entrenos</div>
       <div class="seg wide three" id="per">${Object.keys(per).map((k) => `<button data-p="${k}" class="${k === PROF.per ? 'on' : ''}"><b>${since(per[k]).length}</b><small>${{ semana: 'Semana', mes: 'Mes', ano: 'Año' }[k]}</small></button>`).join('')}</div>
@@ -894,6 +1058,7 @@
     on(main, '#per button', 'click', (b) => { PROF.per = b.dataset.p; localStorage.setItem('ne_prof_per', PROF.per); rerender(); });
     on(main, '[data-reto]', 'click', (b) => { RETO.open = b.dataset.reto; location.hash = 'retos'; });
     main.querySelector('#edit').onclick = () => profileSheet(p, rerender);
+    main.querySelector('#pdf').onclick = () => reportSheet();
     main.querySelector('#addm').onclick = () => measureSheet(ms.find((m) => m.fecha === today()) || { fecha: today() }, ms, rerender);
     on(main, '#rng button', 'click', (b) => { PROF.range = b.dataset.r; localStorage.setItem('ne_prof_range', PROF.range); rerender(); });
     on(main, '[data-m]', 'click', (b) => measureSheet(ms.find((m) => m.id === b.dataset.m), ms, rerender));
