@@ -39,6 +39,8 @@
   const cleanSet = (entrenoId, x) => ({ entreno_id: entrenoId, ejercicio_id: x.ejercicio_id || null, ejercicio_nombre: x.ejercicio_nombre, orden: x.orden || 0, serie: x.serie || 1,
     kg: x.kg == null || x.kg === '' ? null : x.kg, reps: x.reps == null || x.reps === '' ? null : x.reps, rpe: x.rpe || null, nota: x.nota || null });
 
+  const cleanPhoto = (p) => ({ fecha: p.fecha, tipo: p.tipo || 'progreso', nota: (p.nota || '').trim() || null });
+
   // ---------------------------------------------------------------- SUPABASE
   function supabaseApi() {
     // persistSession: la sesión queda guardada en el móvil y se renueva sola
@@ -98,6 +100,27 @@
         return ok(await sb.from('medidas').upsert(row, { onConflict: 'user_id,fecha' }).select().single());
       },
       async deleteMeasure(id) { ok(await sb.from('medidas').delete().eq('id', id)); },
+      // Fotos (bucket privado; se ven con enlaces firmados que caducan en 1 h)
+      async photos() {
+        const rows = ok(await sb.from('fotos').select('*').order('fecha', { ascending: false }).order('created_at', { ascending: false }));
+        if (!rows.length) return [];
+        const { data, error } = await sb.storage.from('fotos').createSignedUrls(rows.map((r) => r.path), 3600);
+        if (error) throw new Error(error.message);
+        return rows.map((r, i) => Object.assign(r, { url: data[i] && data[i].signedUrl }));
+      },
+      async addPhoto(meta, blob) {
+        const u = await this.user();
+        const path = u.id + '/' + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)) + '.jpg';
+        const up = await sb.storage.from('fotos').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+        if (up.error) throw new Error(up.error.message);
+        try { return ok(await sb.from('fotos').insert(Object.assign(cleanPhoto(meta), { path })).select().single()); }
+        catch (e) { await sb.storage.from('fotos').remove([path]); throw e; }
+      },
+      async savePhoto(p) { return ok(await sb.from('fotos').update(cleanPhoto(p)).eq('id', p.id).select().single()); },
+      async deletePhoto(p) {
+        const r = await sb.storage.from('fotos').remove([p.path]); if (r.error) throw new Error(r.error.message);
+        ok(await sb.from('fotos').delete().eq('id', p.id));
+      },
       // Retos
       async challenges() { return ok(await sb.from('retos').select('*').order('created_at')).map(numC); },
       async saveChallenge(c) {
@@ -269,6 +292,17 @@
         save(); return row;
       },
       async deleteMeasure(id) { d.medidas = d.medidas.filter((m) => m.id !== id); save(); },
+      async photos() { return (d.fotos || []).slice().sort((a, b) => b.fecha.localeCompare(a.fecha) || b.created_at.localeCompare(a.created_at)).map((x) => Object.assign({}, x)); },
+      async addPhoto(meta, blob) {
+        // En demo la foto se guarda reducida en este navegador
+        const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+        const x = Object.assign({ id: uid(), path: 'demo/' + uid() + '.jpg', url, created_at: new Date().toISOString() }, cleanPhoto(meta));
+        d.fotos = d.fotos || []; d.fotos.push(x);
+        try { save(); } catch (e) { d.fotos.pop(); throw new Error('En modo demo no caben más fotos en este navegador. Borra alguna.'); }
+        return x;
+      },
+      async savePhoto(p) { const x = d.fotos.find((y) => y.id === p.id); Object.assign(x, cleanPhoto(p)); save(); return x; },
+      async deletePhoto(p) { d.fotos = d.fotos.filter((x) => x.id !== p.id); save(); },
       async challenges() { return d.retos.map((c) => Object.assign({}, c)); },
       async saveChallenge(c) {
         const row = cleanChallenge(c);

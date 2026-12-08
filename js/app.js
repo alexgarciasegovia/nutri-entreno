@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '6.0 · fase 6';
+  const VERSION = '7.0 · fase 7';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -733,6 +733,108 @@
   const PROF = { range: localStorage.getItem('ne_prof_range') || '3m', per: localStorage.getItem('ne_prof_per') || 'mes', all: false };
   const MEAS = [['peso_kg', 'Peso', 'kg', 1], ['grasa_pct', 'Grasa', '%', 1], ['cintura_cm', 'Cintura', 'cm', 1], ['cadera_cm', 'Cadera', 'cm', 1], ['pecho_cm', 'Pecho', 'cm', 1], ['brazo_cm', 'Brazo', 'cm', 1], ['muslo_cm', 'Muslo', 'cm', 1]];
 
+  // ---------------------------------------------------------------- FOTOS (privadas en Supabase Storage)
+  const FOTO = { tipo: 'todas', list: [] };
+  const TIPOS = { progreso: 'Progreso', comida: 'Comida', otro: 'Otro' };
+  async function photosSection(box, addBtn) {
+    const draw = () => {
+      const list = FOTO.list.filter((f) => FOTO.tipo === 'todas' || f.tipo === FOTO.tipo);
+      box.innerHTML = (FOTO.list.length ? `<div class="chips" id="ft">${['todas', 'progreso', 'comida', 'otro'].map((k) => `<button data-t="${k}" class="chip ${k === FOTO.tipo ? 'on' : ''}">${k === 'todas' ? 'Todas' : TIPOS[k]}</button>`).join('')}</div>` : '')
+        + (list.length ? `<div class="pgrid">${list.map((f) => `<button class="ph" data-f="${f.id}"><img src="${esc(f.url || '')}" alt="Foto ${esc(fmtShort(f.fecha))}" loading="lazy"><span>${esc(fmtShort(f.fecha))}</span></button>`).join('')}</div>`
+          : `<div class="empty-state">${FOTO.list.length ? 'No hay fotos de este tipo.' : 'Aún no hay fotos.<br><span class="small">Pulsa «＋ Foto» para subir una. Solo las ves tú.</span>'}</div>`);
+      on(box, '#ft button', 'click', (b) => { FOTO.tipo = b.dataset.t; draw(); });
+      on(box, '[data-f]', 'click', (b) => { const vis = FOTO.list.filter((f) => FOTO.tipo === 'todas' || f.tipo === FOTO.tipo); photoViewer(vis, vis.findIndex((f) => f.id === b.dataset.f), reload); });
+    };
+    const reload = async () => {
+      try { FOTO.list = await API.photos(); draw(); }
+      catch (e) { box.innerHTML = '<div class="muted small">Las fotos aún no están disponibles (falta ejecutar 07_fotos.sql).</div>'; addBtn.disabled = true; }
+    };
+    addBtn.onclick = () => {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.hidden = true; document.body.appendChild(inp);
+      inp.onchange = () => { const f = inp.files[0]; inp.remove(); if (f) photoAddSheet(f, reload); };
+      inp.click();
+    };
+    await reload();
+  }
+
+  // Reduce la foto antes de subirla (ahorra espacio y datos)
+  async function shrink(file, max, q) {
+    let img;
+    try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch (e) { img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('No se ha podido leer la imagen')); i.src = URL.createObjectURL(file); }); }
+    const W = img.width, H = img.height, k = Math.min(1, max / Math.max(W, H));
+    const c = document.createElement('canvas'); c.width = Math.round(W * k); c.height = Math.round(H * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    return new Promise((res) => c.toBlob(res, 'image/jpeg', q));
+  }
+
+  async function photoAddSheet(file, done) {
+    let blob;
+    try { blob = await shrink(file, API.demo ? 800 : 1600, API.demo ? 0.7 : 0.85); } catch (e) { return fail(e); }
+    const url = URL.createObjectURL(blob), f = { fecha: today(), tipo: FOTO.tipo === 'todas' ? 'progreso' : FOTO.tipo };
+    sheet(`<h2>Nueva foto</h2><img class="phprev" src="${url}" alt="Vista previa"><form id="f">
+      <div class="field"><span>Tipo</span><div class="chips" id="tp">${Object.keys(TIPOS).map((k) => `<button type="button" data-t="${k}" class="chip ${k === f.tipo ? 'on' : ''}">${TIPOS[k]}</button>`).join('')}</div></div>
+      <label class="field"><span>Fecha</span><input type="date" id="fecha" value="${f.fecha}" required></label>
+      <label class="field"><span>Nota (opcional)</span><input id="nota" maxlength="300" autocomplete="off"></label>
+      <button class="btn primary block" id="save">Subir foto</button>
+      <p class="muted small" style="margin-top:8px">Se guarda en privado: solo tú puedes verla.</p></form>`, (s) => {
+      on(s, '#tp button', 'click', (b) => { f.tipo = b.dataset.t; s.querySelectorAll('#tp button').forEach((x) => x.classList.toggle('on', x === b)); });
+      s.querySelector('#f').onsubmit = async (e) => {
+        e.preventDefault(); const b = s.querySelector('#save'); b.disabled = true; b.textContent = 'Subiendo…';
+        try { await API.addPhoto(Object.assign(f, { fecha: s.querySelector('#fecha').value, nota: s.querySelector('#nota').value }), blob); URL.revokeObjectURL(url); closeSheet(); toast('Foto guardada'); done(); }
+        catch (err) { fail(err); b.disabled = false; b.textContent = 'Subir foto'; }
+      };
+    });
+  }
+
+  function photoViewer(list, i, done, cmp) {
+    const f = list[i]; if (!f) return;
+    const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
+    if (cmp) {
+      const [a, b] = [f, cmp].sort((x, y) => x.fecha.localeCompare(y.fecha)), d = daysBetween(a.fecha, b.fecha);
+      return sheet(`<div class="exh"><h2 class="grow" style="margin:0">Comparar</h2><button class="icon-btn sm" id="x" aria-label="Cerrar">✕</button></div>
+        <p class="muted small" style="margin:6px 0 10px">${d === 0 ? 'Mismo día' : d + (d === 1 ? ' día' : ' días') + ' de diferencia'}</p>
+        <div class="cmp">${[a, b].map((p) => `<figure><img src="${esc(p.url || '')}" alt=""><figcaption>${esc(fmtLong(p.fecha))}</figcaption></figure>`).join('')}</div>
+        <button class="btn block" id="bk" style="margin-top:12px">Volver</button>`, (s) => {
+        s.querySelector('#x').onclick = closeSheet; s.querySelector('#bk').onclick = () => photoViewer(list, i, done);
+      });
+    }
+    sheet(`<div class="exh"><b class="grow">${esc(fmtLong(f.fecha))} · ${esc(TIPOS[f.tipo] || '')}</b><button class="icon-btn sm" id="x" aria-label="Cerrar">✕</button></div>
+      <div class="phbig"><img src="${esc(f.url || '')}" alt="Foto">${i > 0 ? '<button class="nav l" id="prev" aria-label="Anterior">‹</button>' : ''}${i < list.length - 1 ? '<button class="nav r" id="next" aria-label="Siguiente">›</button>' : ''}</div>
+      ${f.nota ? `<p class="small note" style="margin:8px 0 0">${esc(f.nota)}</p>` : ''}
+      <div class="muted small" style="margin:6px 0 10px">${i + 1} de ${list.length}</div>
+      ${list.length > 1 ? '<button class="btn block" id="cmp">Comparar con otra foto</button><div id="pick"></div>' : ''}
+      <div class="row" style="margin-top:8px"><button class="btn grow" id="ed">Editar</button><button class="btn danger grow" id="del">Borrar</button></div>`, (s) => {
+      s.querySelector('#x').onclick = closeSheet;
+      const nav = (n) => photoViewer(list, i + n, done);
+      if (s.querySelector('#prev')) s.querySelector('#prev').onclick = () => nav(-1);
+      if (s.querySelector('#next')) s.querySelector('#next').onclick = () => nav(1);
+      const c = s.querySelector('#cmp');
+      if (c) c.onclick = () => {
+        c.remove();
+        const pk = s.querySelector('#pick'); pk.innerHTML = `<p class="muted small" style="margin:4px 0 8px">Elige la otra foto:</p><div class="pgrid">${list.filter((x) => x.id !== f.id).map((x) => `<button class="ph" data-c="${x.id}"><img src="${esc(x.url || '')}" alt="" loading="lazy"><span>${esc(fmtShort(x.fecha))}</span></button>`).join('')}</div>`;
+        on(pk, '[data-c]', 'click', (b) => photoViewer(list, i, done, list.find((x) => x.id === b.dataset.c)));
+      };
+      s.querySelector('#ed').onclick = () => photoEditSheet(f, done);
+      s.querySelector('#del').onclick = () => confirmSheet('¿Borrar esta foto?', 'Se borra para siempre de tu almacenamiento.', 'Borrar', async () => { await API.deletePhoto(f); toast('Foto borrada'); done(); });
+    });
+  }
+
+  function photoEditSheet(f, done) {
+    f = Object.assign({}, f);
+    sheet(`<h2>Editar foto</h2><form id="f">
+      <div class="field"><span>Tipo</span><div class="chips" id="tp">${Object.keys(TIPOS).map((k) => `<button type="button" data-t="${k}" class="chip ${k === f.tipo ? 'on' : ''}">${TIPOS[k]}</button>`).join('')}</div></div>
+      <label class="field"><span>Fecha</span><input type="date" id="fecha" value="${esc(f.fecha)}" required></label>
+      <label class="field"><span>Nota</span><input id="nota" maxlength="300" autocomplete="off" value="${esc(f.nota || '')}"></label>
+      <button class="btn primary block" id="save">Guardar</button></form>`, (s) => {
+      on(s, '#tp button', 'click', (b) => { f.tipo = b.dataset.t; s.querySelectorAll('#tp button').forEach((x) => x.classList.toggle('on', x === b)); });
+      s.querySelector('#f').onsubmit = async (e) => {
+        e.preventDefault();
+        try { await API.savePhoto(Object.assign(f, { fecha: s.querySelector('#fecha').value, nota: s.querySelector('#nota').value })); closeSheet(); toast('Foto guardada'); done(); } catch (err) { fail(err); }
+      };
+    });
+  }
+
   async function viewProfile(main) {
     main.innerHTML = '<div class="splash" style="min-height:40vh"><img src="assets/icon-192.png" alt="" style="width:56px"></div>';
     let p = {}, ms = [], ws = [], chs = [], logs = [];
@@ -781,7 +883,11 @@
         <span class="muted small">${esc(MEAS.filter((x) => m[x[0]] != null).map((x) => x[1] + ' ' + num(m[x[0]], x[3]) + ' ' + x[2]).join(' · '))}</span>${m.nota ? `<span class="small note">${esc(m.nota)}</span>` : ''}</span><span class="chev">${I.chev}</span></button>`).join('')}</div>
       ${hist.length > 8 ? `<button class="btn ghost block" id="more" style="margin-top:8px">${PROF.all ? 'Ver menos' : 'Ver todo (' + hist.length + ')'}</button>` : ''}`
       : `<div class="empty-state">Aún no hay registros.<br><span class="small">Pulsa «＋ Registrar» para apuntar tu peso y tu % de grasa.</span></div>`}
+      <div class="row" style="justify-content:space-between;margin:18px 0 8px"><div class="section-title" style="margin:0">Fotos</div>
+        <button class="btn sm primary" id="addf">＋ Foto</button></div>
+      <div id="fotos"><div class="muted small">Cargando fotos…</div></div>
 `;
+    photosSection(main.querySelector('#fotos'), main.querySelector('#addf'));
 
     const rerender = () => viewProfile(main);
     main.querySelector('#settings').onclick = () => { location.hash = 'ajustes'; };

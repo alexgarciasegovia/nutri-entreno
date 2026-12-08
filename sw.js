@@ -1,6 +1,6 @@
 // Service worker: siempre pide primero la última versión a la red
 // (así cada cambio llega al abrir la app) y usa la copia guardada solo sin conexión.
-const CACHE = 'nutri-entreno-v7';
+const CACHE = 'nutri-entreno-v8';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
