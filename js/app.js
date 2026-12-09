@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '8.0 · fase 8';
+  const VERSION = '8.1 · arreglos';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,9 +32,32 @@
     clearTimeout(toastT); toastT = setTimeout(() => (t.className = 'toast'), 2600);
   }
   const fail = (e) => toast((e && e.message) || 'Algo ha fallado', true);
+  // Cabecera común de las ventanas: X arriba a la izquierda + asa para deslizar hacia abajo
+  const SHEET_TOP = '<div class="sheet-top"><button type="button" class="sheet-x" aria-label="Cerrar">✕</button><i class="grab"></i></div>';
+  function sheetControls(back, close) {
+    const sh = back.firstChild;
+    back.addEventListener('click', (e) => { if (e.target === back) close(); });
+    sh.querySelector('.sheet-x').onclick = close;
+    let y0 = null, dy = 0, drag = false;
+    sh.addEventListener('touchstart', (e) => { if (e.touches.length !== 1) return; y0 = e.touches[0].clientY; dy = 0;
+      drag = !!e.target.closest('.sheet-top') || sh.scrollTop <= 0; }, { passive: true });
+    sh.addEventListener('touchmove', (e) => {
+      if (y0 == null || !drag) return;
+      dy = e.touches[0].clientY - y0;
+      if (dy <= 0) { if (!e.target.closest('.sheet-top')) { drag = false; } sh.style.transform = ''; return; }
+      if (sh.scrollTop > 0 && !e.target.closest('.sheet-top')) { drag = false; return; }
+      e.preventDefault(); sh.style.transition = 'none'; sh.style.transform = `translateY(${dy}px)`;
+    }, { passive: false });
+    sh.addEventListener('touchend', () => {
+      if (y0 == null) return; y0 = null;
+      sh.style.transition = 'transform .2s';
+      if (drag && dy > 90) { sh.style.transform = 'translateY(100%)'; setTimeout(close, 180); } else sh.style.transform = '';
+      drag = false;
+    });
+  }
   function sheet(html, setup) {
-    $sheet.innerHTML = `<div class="sheet-back"><div class="sheet">${html}</div></div>`;
-    const back = $sheet.firstChild; back.addEventListener('click', (e) => { if (e.target === back) closeSheet(); });
+    $sheet.innerHTML = `<div class="sheet-back"><div class="sheet">${SHEET_TOP}${html}</div></div>`;
+    const back = $sheet.firstChild; sheetControls(back, closeSheet);
     if (setup) setup(back.firstChild);
   }
   const closeSheet = () => ($sheet.innerHTML = '');
@@ -293,6 +316,8 @@
       ${list.length ? `<div class="sumlist">${Object.entries(by).sort((a, b) => b[1].n - a[1].n || b[1].min - a[1].min).map(([id, x]) => { const s = sportById(id); return `<div class="sumrow"><i style="background:${esc(s.color)}"></i><span class="grow">${esc(s.nombre)}</span><span class="muted small">${x.n} · ${esc(hm(x.min))}</span></div>`; }).join('')}</div>` : ''}`;
   }
 
+  // La distancia solo se pide al correr
+  const isRun = (id) => /^corr/.test(norm(sportById(id).nombre));
   function workoutSheet(w, done) {
     w = Object.assign({}, w);
     const opts = SPORTS.filter((s) => s.activo || s.id === w.deporte_id);
@@ -303,7 +328,7 @@
         <label class="field"><span>Fecha</span><input type="date" id="fecha" value="${esc(w.fecha)}" required></label>
         <label class="field"><span>Hora (opcional)</span><input type="time" id="hora" value="${esc(w.hora || '')}"></label>
         <label class="field"><span>Duración (min)</span><input type="number" id="dur" inputmode="numeric" min="1" max="1440" value="${esc(w.duracion_min || '')}"></label>
-        <label class="field"><span>Distancia (km)</span><input type="text" id="km" inputmode="decimal" autocomplete="off" pattern="[0-9]+([.,][0-9]+)?" value="${w.distancia_km ? esc(String(w.distancia_km).replace('.', ',')) : ''}"></label>
+        <label class="field" id="kmf" ${isRun(w.deporte_id) ? '' : 'hidden'}><span>Distancia (km)</span><input type="text" id="km" inputmode="decimal" autocomplete="off" pattern="[0-9]+([.,][0-9]+)?" value="${w.distancia_km ? esc(String(w.distancia_km).replace('.', ',')) : ''}"></label>
       </div>
       <div class="field"><span>Intensidad <b id="ival">${w.intensidad ? w.intensidad + '/10' : '—'}</b></span><div class="intens">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<button type="button" data-i="${n}" class="${n === w.intensidad ? 'on' : ''}">${n}</button>`).join('')}</div></div>
       <div class="field"><span>Ejercicios y series</span><div id="exbox"><div class="muted small">Cargando…</div></div></div>
@@ -312,7 +337,7 @@
       ${w.id ? '<button type="button" class="btn danger block" id="del" style="margin-top:8px">Borrar entreno</button>' : ''}
     </form>`, (s) => {
       const exs = exerciseEditor(s.querySelector('#exbox'), w, () => s.querySelector('#fecha').value);
-      on(s, '.sportpick button', 'click', (b) => { w.deporte_id = b.dataset.s; s.querySelectorAll('.sportpick button').forEach((x) => x.classList.toggle('on', x === b)); });
+      on(s, '.sportpick button', 'click', (b) => { w.deporte_id = b.dataset.s; s.querySelectorAll('.sportpick button').forEach((x) => x.classList.toggle('on', x === b)); s.querySelector('#kmf').hidden = !isRun(w.deporte_id); });
       on(s, '.intens button', 'click', (b) => {
         const n = +b.dataset.i; w.intensidad = w.intensidad === n ? null : n;
         s.querySelectorAll('.intens button').forEach((x) => x.classList.toggle('on', +x.dataset.i === w.intensidad));
@@ -324,7 +349,7 @@
         const b = s.querySelector('#save'); b.disabled = true;
         try {
           const saved = await API.saveWorkout(Object.assign(w, { fecha: s.querySelector('#fecha').value, hora: s.querySelector('#hora').value || null,
-            duracion_min: +s.querySelector('#dur').value || null, distancia_km: +s.querySelector('#km').value.replace(',', '.') || null, notas: s.querySelector('#notas').value.trim() || null }));
+            duracion_min: +s.querySelector('#dur').value || null, distancia_km: isRun(w.deporte_id) ? +s.querySelector('#km').value.replace(',', '.') || null : null, notas: s.querySelector('#notas').value.trim() || null }));
           w.id = w.id || (saved && saved.id);
           if (exs.ready()) await API.replaceSets(w.id, exs.rows());
           CAL.date = w.fecha; closeSheet(); toast('Entreno guardado'); done();
@@ -405,11 +430,10 @@
   async function exercisePicker(onPick) {
     const root = document.createElement('div'); document.body.appendChild(root);
     const close = () => root.remove();
-    root.innerHTML = `<div class="sheet-back top"><div class="sheet"><div class="exh"><h2 class="grow" style="margin:0">Añadir ejercicio</h2><button type="button" class="icon-btn" id="x" aria-label="Cerrar">✕</button></div>
+    root.innerHTML = `<div class="sheet-back top"><div class="sheet">${SHEET_TOP}<h2 style="margin:0">Añadir ejercicio</h2>
       <input id="q" type="search" placeholder="Busca por nombre o #hashtag" autocomplete="off" style="margin:12px 0 8px">
       <div id="res" class="picklist"><div class="muted small">Cargando biblioteca…</div></div></div></div>`;
-    const back = root.firstChild; back.addEventListener('click', (e) => { if (e.target === back) close(); });
-    root.querySelector('#x').onclick = close;
+    sheetControls(root.firstChild, close);
     if (!BIB.list) { try { BIB.list = await API.exercises(); } catch (e) { BIB.list = []; } }
     const q = root.querySelector('#q'), res = root.querySelector('#res');
     const draw = () => {
@@ -792,20 +816,19 @@
     const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
     if (cmp) {
       const [a, b] = [f, cmp].sort((x, y) => x.fecha.localeCompare(y.fecha)), d = daysBetween(a.fecha, b.fecha);
-      return sheet(`<div class="exh"><h2 class="grow" style="margin:0">Comparar</h2><button class="icon-btn sm" id="x" aria-label="Cerrar">✕</button></div>
+      return sheet(`<h2 style="margin:0">Comparar</h2>
         <p class="muted small" style="margin:6px 0 10px">${d === 0 ? 'Mismo día' : d + (d === 1 ? ' día' : ' días') + ' de diferencia'}</p>
         <div class="cmp">${[a, b].map((p) => `<figure><img src="${esc(p.url || '')}" alt=""><figcaption>${esc(fmtLong(p.fecha))}</figcaption></figure>`).join('')}</div>
         <button class="btn block" id="bk" style="margin-top:12px">Volver</button>`, (s) => {
-        s.querySelector('#x').onclick = closeSheet; s.querySelector('#bk').onclick = () => photoViewer(list, i, done);
+        s.querySelector('#bk').onclick = () => photoViewer(list, i, done);
       });
     }
-    sheet(`<div class="exh"><b class="grow">${esc(fmtLong(f.fecha))} · ${esc(TIPOS[f.tipo] || '')}</b><button class="icon-btn sm" id="x" aria-label="Cerrar">✕</button></div>
+    sheet(`<b>${esc(fmtLong(f.fecha))} · ${esc(TIPOS[f.tipo] || '')}</b>
       <div class="phbig"><img src="${esc(f.url || '')}" alt="Foto">${i > 0 ? '<button class="nav l" id="prev" aria-label="Anterior">‹</button>' : ''}${i < list.length - 1 ? '<button class="nav r" id="next" aria-label="Siguiente">›</button>' : ''}</div>
       ${f.nota ? `<p class="small note" style="margin:8px 0 0">${esc(f.nota)}</p>` : ''}
       <div class="muted small" style="margin:6px 0 10px">${i + 1} de ${list.length}</div>
       ${list.length > 1 ? '<button class="btn block" id="cmp">Comparar con otra foto</button><div id="pick"></div>' : ''}
       <div class="row" style="margin-top:8px"><button class="btn grow" id="ed">Editar</button><button class="btn danger grow" id="del">Borrar</button></div>`, (s) => {
-      s.querySelector('#x').onclick = closeSheet;
       const nav = (n) => photoViewer(list, i + n, done);
       if (s.querySelector('#prev')) s.querySelector('#prev').onclick = () => nav(-1);
       if (s.querySelector('#next')) s.querySelector('#next').onclick = () => nav(1);
@@ -999,13 +1022,56 @@
     return { blob: doc.output('blob'), name: 'informe-entreno-' + R.from + '_' + R.to + '.pdf' };
   }
 
+  // ---------------------------------------------------------------- ESTADÍSTICAS POR SEMANA / MES / AÑO
+  const PER_L = { semana: 'Semana', mes: 'Mes', ano: 'Año' };
+  function periodOf(per, off) {
+    const t = today();
+    if (per === 'semana') { const a = addDays(monday(t), 7 * off); return [a, addDays(a, 6)]; }
+    const d = parse(t);
+    if (per === 'mes') { const a = new Date(d.getFullYear(), d.getMonth() + off, 1); return [iso(a), iso(new Date(a.getFullYear(), a.getMonth() + 1, 0))]; }
+    const y = d.getFullYear() + off; return [y + '-01-01', y + '-12-31'];
+  }
+  function periodLabel(per, off, a, b) {
+    if (per === 'semana') return off === 0 ? 'Esta semana' : off === -1 ? 'Semana pasada' : fmtShort(a) + ' – ' + fmtShort(b);
+    if (per === 'mes') { const x = parse(a); return MONTHS_L[x.getMonth()] + ' ' + x.getFullYear(); }
+    return a.slice(0, 4);
+  }
+  async function statsSheet(per, off) {
+    const [a, b] = periodOf(per, off);
+    let ws = [];
+    try { [SPORTS, ws] = await Promise.all([API.sports(), API.workouts(a, b)]); } catch (e) { return fail(e); }
+    // Columnas: días (semana y mes) o meses (año)
+    const cols = [];
+    if (per === 'ano') for (let m = 0; m < 12; m++) { const k = a.slice(0, 4) + '-' + String(m + 1).padStart(2, '0'); cols.push({ k, lab: MONTHS[m].charAt(0).toUpperCase(), tip: MONTHS_L[m], match: (f) => f.slice(0, 7) === k }); }
+    else for (let d = a; d <= b; d = addDays(d, 1)) { const n = parse(d).getDate(); cols.push({ k: d, lab: per === 'semana' ? DAYS_S[weekday(d)] : (n === 1 || n % 5 === 0 ? String(n) : ''), tip: fmtLong(d), match: (f) => f === d }); }
+    cols.forEach((c) => { const l = ws.filter((w) => c.match(w.fecha)); c.n = l.length; c.min = l.reduce((x, w) => x + (w.duracion_min || 0), 0); c.days = new Set(l.map((w) => w.fecha)).size; });
+    const maxN = Math.max(1, ...cols.map((c) => c.n));
+    const VW = 320, VH = 150, top = 16, base = 128, gap = per === 'mes' ? 2 : 6, bw = (VW - gap * (cols.length - 1)) / cols.length;
+    const bars = cols.map((c, i) => { const x = i * (bw + gap), h = c.n ? Math.max(4, (base - top) * c.n / maxN) : 0;
+      return `<g data-i="${i}" class="bar-g"><rect x="${x}" y="0" width="${bw}" height="${VH}" fill="transparent"/>${h ? `<path d="M${x},${base} V${base - h + 4} Q${x},${base - h} ${x + 4},${base - h} H${x + bw - 4} Q${x + bw},${base - h} ${x + bw},${base - h + 4} V${base} Z" fill="#b026ff"/>` : ''}
+        ${c.n && per !== 'mes' ? `<text x="${x + bw / 2}" y="${base - h - 4}" text-anchor="middle" class="bv">${c.n}</text>` : ''}<text x="${x + bw / 2}" y="${VH - 4}" text-anchor="middle" class="bl">${c.lab}</text></g>`; }).join('');
+    sheet(`<h2>Entrenos · ${PER_L[per]}</h2>
+      <div class="seg" id="sp" style="margin-bottom:10px">${Object.keys(PER_L).map((k) => `<button data-p="${k}" class="${k === per ? 'on' : ''}">${PER_L[k]}</button>`).join('')}</div>
+      <div class="weeknav"><button class="icon-btn" id="prev" aria-label="Anterior">‹</button><span class="label">${esc(periodLabel(per, off, a, b))}</span><button class="icon-btn" id="next" aria-label="Siguiente" ${off >= 0 ? 'disabled' : ''}>›</button></div>
+      <div class="card chart-card"><svg class="bars" viewBox="0 0 ${VW} ${VH}" role="img" aria-label="Entrenos por ${per === 'ano' ? 'mes' : 'día'}"><line x1="0" x2="${VW}" y1="${base}" y2="${base}" class="axis"/>${bars}</svg>
+        <div class="muted small" id="tip" style="min-height:18px;margin-top:6px">Toca una barra para ver el detalle.</div></div>
+      ${statsBlock(ws)}
+      ${off < 0 ? '<button class="btn ghost block" id="now" style="margin-top:10px">Volver al periodo actual</button>' : ''}`, (s) => {
+      on(s, '#sp button', 'click', (x) => statsSheet(x.dataset.p, 0));
+      s.querySelector('#prev').onclick = () => statsSheet(per, off - 1);
+      if (off < 0) { s.querySelector('#next').onclick = () => statsSheet(per, off + 1); s.querySelector('#now').onclick = () => statsSheet(per, 0); }
+      s.querySelectorAll('.bar-g').forEach((g) => g.addEventListener('click', () => {
+        const c = cols[+g.dataset.i]; s.querySelectorAll('.bar-g').forEach((x) => x.classList.toggle('sel', x === g));
+        s.querySelector('#tip').textContent = c.tip + ': ' + (c.n ? c.n + (c.n === 1 ? ' entreno' : ' entrenos') + (per === 'ano' ? ' · ' + c.days + (c.days === 1 ? ' día' : ' días') : '') + (c.min ? ' · ' + hmShort(c.min) : '') : 'sin entrenos');
+      }));
+    });
+  }
+
   async function viewProfile(main) {
     main.innerHTML = '<div class="splash" style="min-height:40vh"><img src="assets/icon-192.png" alt="" style="width:56px"></div>';
     let p = {}, ms = [], ws = [], chs = [], logs = [];
-    try { [p, ms, SPORTS, ws, chs, logs] = await Promise.all([API.getProfile(), API.measures(), API.sports(), API.workouts(addDays(today(), -364), today()), API.challenges(), API.challengeLogs({})]); } catch (e) { fail(e); }
+    try { [p, ms, SPORTS, ws, chs, logs] = await Promise.all([API.getProfile(), API.measures(), API.sports(), API.workouts(today().slice(0, 4) + '-01-01', addDays(monday(today()), 6)), API.challenges(), API.challengeLogs({})]); } catch (e) { fail(e); }
     CHS = chs;
-    const per = { semana: 7, mes: 30, ano: 365 }, perL = { semana: 'Últimos 7 días', mes: 'Últimos 30 días', ano: 'Últimos 365 días' };
-    const since = (n) => ws.filter((w) => w.fecha > addDays(today(), -n));
     p = p || {};
     const last = (k) => { for (let i = ms.length - 1; i >= 0; i--) if (ms[i][k] != null) return ms[i]; return null; };
     const lw = last('peso_kg'), lg = last('grasa_pct');
@@ -1030,9 +1096,8 @@
         <div class="row" style="margin-top:12px"><button class="btn grow" id="edit">Editar perfil</button><button class="btn grow" id="pdf">Informe PDF</button></div></div>
 
       <div class="section-title">Entrenos</div>
-      <div class="seg wide three" id="per">${Object.keys(per).map((k) => `<button data-p="${k}" class="${k === PROF.per ? 'on' : ''}"><b>${since(per[k]).length}</b><small>${{ semana: 'Semana', mes: 'Mes', ano: 'Año' }[k]}</small></button>`).join('')}</div>
-      <p class="muted small" style="margin:-2px 0 8px">${perL[PROF.per]}</p>
-      ${statsBlock(since(per[PROF.per]))}
+      <div class="seg wide three" id="per">${['semana', 'mes', 'ano'].map((k) => { const [a, b] = periodOf(k, 0); return `<button data-p="${k}"><b>${ws.filter((w) => w.fecha >= a && w.fecha <= b).length}</b><small>${PER_L[k]}</small></button>`; }).join('')}</div>
+      <p class="muted small" style="margin:-2px 0 8px">Entrenos de esta semana, este mes y este año. Toca uno para ver su gráfica.</p>
       <div class="section-title">Retos</div>
       ${chs.filter((c) => c.activo).length ? chs.filter((c) => c.activo).map((c) => { const ls = logs.filter((l) => l.reto_id === c.id), b = bestOf(c, ls);
         return `<button class="list-item" data-reto="${c.id}"><i class="dot" style="background:${esc(c.color)}"></i><span class="grow"><b>★ ${esc(c.nombre)}</b><br><span class="muted small">${b ? 'Mejor: ' + esc(fmtVal(b.valor)) + ' ' + esc(c.unidad) + ' · ' : ''}${ls.length} días</span></span><span class="chev">${I.chev}</span></button>`; }).join('')
@@ -1055,7 +1120,7 @@
 
     const rerender = () => viewProfile(main);
     main.querySelector('#settings').onclick = () => { location.hash = 'ajustes'; };
-    on(main, '#per button', 'click', (b) => { PROF.per = b.dataset.p; localStorage.setItem('ne_prof_per', PROF.per); rerender(); });
+    on(main, '#per button', 'click', (b) => statsSheet(b.dataset.p, 0));
     on(main, '[data-reto]', 'click', (b) => { RETO.open = b.dataset.reto; location.hash = 'retos'; });
     main.querySelector('#edit').onclick = () => profileSheet(p, rerender);
     main.querySelector('#pdf').onclick = () => reportSheet();
