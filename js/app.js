@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '9.3 · menú visual';
+  const VERSION = '9.4 · colores menú';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -200,6 +200,7 @@
   const menuLoad = () => { try { return JSON.parse(localStorage.getItem(menuKey())) || {}; } catch (e) { return {}; } };
   const menuSave = (m) => localStorage.setItem(menuKey(), JSON.stringify(m));
   const sumG = (items, g) => (items || []).filter((x) => x.g === g).reduce((a, x) => a + x.x, 0);
+  const tagCls = (s, o) => s >= o && s > 0 ? 'ok' : 'miss';
   const nb = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
   // Totales del día: objetivo vs puesto, contando 1 P. grasa = 1 P. magra + 1 grasa
   function menuStatus(menu) {
@@ -221,7 +222,7 @@
     const P = window.PLAN_NUTRI, G = P.grupos, menu = menuLoad(), st = menuStatus(menu);
     const mealLine = (c, i) => { const it = menu[i] || [];
       const parts = MENU_G.filter((g) => c.b[g] || sumG(it, g)).map((g) => { const s = sumG(it, g), o = c.b[g] || 0;
-        return `<span class="mtag ${s === o ? 'ok' : s ? 'part' : ''}">${G[g].corto} ${nb(s)}/${o}</span>`; }).join('');
+        return `<span class="mtag ${tagCls(s, o)}">${G[g].corto} ${nb(s)}/${o}</span>`; }).join('');
       return `<button class="menu-meal" data-i="${i}"><span class="grow"><b>${esc(c.nombre)}</b><span class="mtags">${parts}</span></span><span class="chev">${I.chev}</span></button>`; };
     const msgs = MENU_G.map((g) => { const d = st.obj[g] - st.eff[g];
       return d > 0 ? `<li class="warn">Te faltan <b>${nb(d)}</b> ${d === 1 ? 'bloque' : 'bloques'} de ${G[g].nombre} por colocar en alguna comida.</li>`
@@ -231,10 +232,10 @@
     box.innerHTML = `<div class="card menu-card">
       <p class="muted small" style="margin:0 0 8px">Elige comida, rellena cada grupo con el alimento y los bloques, y abajo verás lo que falta del total del día.</p>
       ${P.comidas.map(mealLine).join('')}
-      <button class="menu-meal" data-i="fl"><span class="grow"><b>Fruta y lácteo</b><span class="mtags"><span class="mtag ${st.fruta >= 2 ? 'ok' : st.fruta ? 'part' : ''}">Fruta ${st.fruta}/2</span><span class="mtag ${st.lacteo >= 1 ? 'ok' : ''}">Lácteo ${st.lacteo}/1</span></span></span><span class="chev">${I.chev}</span></button>
-      <div class="menu-tot">${MENU_G.map((g) => `<div class="${st.eff[g] === st.obj[g] ? 'ok' : ''}"><b>${nb(st.put[g])}/${st.obj[g]}</b><span>${G[g].corto}</span></div>`).join('')}</div>
+      <button class="menu-meal" data-i="fl"><span class="grow"><b>Fruta y lácteo</b><span class="mtags"><span class="mtag ${tagCls(st.fruta, 2)}">Fruta ${st.fruta}/2</span><span class="mtag ${tagCls(st.lacteo, 1)}">Lácteo ${st.lacteo}/1</span></span></span><span class="chev">${I.chev}</span></button>
+      <div class="menu-tot">${MENU_G.map((g) => `<div class="${st.eff[g] === st.obj[g] ? 'ok' : 'miss'}"><b>${nb(st.put[g])}/${st.obj[g]}</b><span>${G[g].corto}</span></div>`).join('')}</div>
       ${st.conv ? `<p class="muted small" style="margin:6px 0 0">Contando 1 P. grasa = 1 P. magra + 1 grasa (${nb(Math.abs(st.conv))} ${Math.abs(st.conv) === 1 ? 'bloque convertido' : 'bloques convertidos'}).</p>` : ''}
-      ${msgs ? `<ul class="menu-msgs">${msgs}</ul>` : '<p class="menu-done">✓ Menú completo: cumples el total del día.</p>'}
+      ${msgs ? '' : '<p class="menu-done">✓ Menú completo: cumples el total del día.</p>'}
       <div class="row" style="margin-top:10px"><button class="btn sm grow" id="mview">Ver menú</button><button class="btn sm ghost grow" id="mclear">Vaciar</button></div></div>`;
     on(box, '.menu-meal', 'click', (b) => b.dataset.i === 'fl' ? menuExtras(() => menuCard(box)) : menuMeal(+b.dataset.i, () => menuCard(box)));
     box.querySelector('#mclear').onclick = () => confirmSheet('¿Vaciar el menú de hoy?', 'Se borra lo que has elegido hoy.', 'Vaciar', async () => { localStorage.removeItem(menuKey()); menuCard(box); });
@@ -276,7 +277,7 @@
       const st = menuStatus(Object.assign({}, menu, { [i]: items }));
       s.querySelector('#body').innerHTML = shown.map((g) => { const its = items.map((x, k) => [x, k]).filter(([x]) => x.g === g), sum = sumG(items, g), o = c.b[g] || 0;
         const ms = multsOf(G[g].max), left = st.obj[g] - st.eff[g];
-        return `<div class="mg"><div class="mg-head"><b>${esc(G[g].nombre)}</b><span class="mtag ${sum === o ? 'ok' : sum ? 'part' : ''}">${nb(sum)} / ${o} B</span></div>
+        return `<div class="mg"><div class="mg-head"><b>${esc(G[g].nombre)}</b><span class="mtag ${tagCls(sum, o)}">${nb(sum)} / ${o} B</span></div>
           ${its.map(([x, k]) => `<div class="mi pick"><button class="mi-btn" data-k="${k}"><span class="grow">${esc(F[g][x.f][0])}</span><span class="mi-x">${fmtX(x.x)}</span><b class="mg-g">${esc(foodAmount(g, x))}</b></button><button class="icon-btn mdel" data-k="${k}" aria-label="Quitar">✕</button></div>`).join('')}
           <button class="btn sm ghost block madd" data-g="${g}">＋ ${its.length ? 'Combinar con otro alimento' : 'Elegir alimento'}</button>
           ${left !== 0 ? `<p class="muted small" style="margin:6px 0 0">En el día: ${left > 0 ? 'faltan ' + nb(left) : 'sobran ' + nb(-left)} B de ${esc(G[g].corto)}.</p>` : ''}</div>`; }).join('')
@@ -309,10 +310,10 @@
     const draw = (s) => {
       const fr = P.frutas.map((r) => [r[1], r[2], r[0] + ' · ' + r[3]]), la = F.l.map((r) => [r[1], r[2], 'Lácteo ' + r[0].toLowerCase()]);
       const item = (cls, n, r) => `<div class="mi pick"><button class="mi-btn ${cls}" data-n="${n}"><span class="grow">${esc(r[0])}<br><span class="muted small">${esc(r[2])}</span></span><b class="mg-g">${esc(r[1])}</b></button><button class="icon-btn ${cls}-del" data-n="${n}" aria-label="Quitar">✕</button></div>`;
-      s.querySelector('#body').innerHTML = `<div class="mg"><div class="mg-head"><b>Fruta</b><span class="mtag ${menu.f.length >= 2 ? 'ok' : menu.f.length ? 'part' : ''}">${menu.f.length} / 2 R</span></div>
+      s.querySelector('#body').innerHTML = `<div class="mg"><div class="mg-head"><b>Fruta</b><span class="mtag ${tagCls(menu.f.length, 2)}">${menu.f.length} / 2 R</span></div>
           ${menu.f.map((k, n) => item('ff', n, fr[k])).join('')}
           ${menu.f.length < 2 ? '<button class="btn sm ghost block" id="fadd">＋ Añadir fruta</button>' : ''}</div>
-        <div class="mg"><div class="mg-head"><b>Lácteo</b><span class="mtag ${menu.l.length ? 'ok' : ''}">${menu.l.length} / 1 R</span></div>
+        <div class="mg"><div class="mg-head"><b>Lácteo</b><span class="mtag ${tagCls(menu.l.length, 1)}">${menu.l.length} / 1 R</span></div>
           ${menu.l.map((k, n) => item('lf', n, la[k])).join('')}
           ${!menu.l.length ? '<button class="btn sm ghost block" id="ladd">＋ Elegir lácteo</button>' : ''}</div>`;
       const sv = () => { menuSave(menu); draw(s); };

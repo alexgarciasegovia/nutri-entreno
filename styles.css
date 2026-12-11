@@ -380,3 +380,5 @@ svg.bars .bar-g.sel path { fill: #d58bff; }
 .food.pf { width: 100%; text-align: left; color: var(--text); }
 .food.pf.on { border-color: var(--accent); box-shadow: var(--glow); }
 .sheet-back.top .mults { position: sticky; top: 0; background: var(--surface-2); z-index: 1; padding-top: 4px; }
+.mtag.miss { border-color: rgba(255, 77, 109, .6); color: var(--danger); }
+.menu-tot .miss b { color: var(--danger); }
