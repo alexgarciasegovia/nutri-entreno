@@ -372,3 +372,11 @@ svg.bars .bar-g.sel path { fill: #d58bff; }
 .mi-row .ff, .mi-row .lf { flex: 1; }
 .mg-g { flex: 1; text-align: right; color: var(--accent-2); font-size: 17px; min-width: 0; }
 .mdel, .fdel, .ldel { flex: none; }
+.mi.pick { display: flex; align-items: center; gap: 8px; }
+.mi-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; text-align: left; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; color: var(--text); min-height: 44px; }
+.mi-btn .grow { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.mi-x { flex: none; font-size: 12px; color: var(--muted); }
+.mi-btn .mg-g { flex: none; }
+.food.pf { width: 100%; text-align: left; color: var(--text); }
+.food.pf.on { border-color: var(--accent); box-shadow: var(--glow); }
+.sheet-back.top .mults { position: sticky; top: 0; background: var(--surface-2); z-index: 1; padding-top: 4px; }

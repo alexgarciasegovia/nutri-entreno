@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '9.2 · crea tu menú';
+  const VERSION = '9.3 · menú visual';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -249,6 +249,24 @@
       ${block('Fruta y lácteo', [].concat((menu.f || []).map((k) => { const r = P.frutas[k]; return `<div class="food"><span>${esc(r[1])} <span class="muted small">· ${esc(r[0])}</span></span><b>${esc(r[2])}</b></div>`; }),
         (menu.l || []).map((k) => { const r = F.l[k]; return `<div class="food"><span>${esc(r[1])}</span><b>${esc(r[2])}</b></div>`; })))}`);
   }
+  // Lista completa de alimentos del grupo con los gramos según los bloques elegidos
+  function foodPicker(g, x, sel, pick) {
+    const G = window.PLAN_NUTRI.grupos, F = window.PLAN_FOODS, ms = multsOf(G[g].max), d = document.createElement('div');
+    d.innerHTML = `<div class="sheet-back top"><div class="sheet">${SHEET_TOP}<h2>${esc(G[g].nombre)}</h2>
+      <p class="muted small" style="margin-top:-6px">Elige los bloques y toca el alimento. Cantidades en crudo.</p>
+      <div class="mults"></div><div class="plist"></div></div></div>`;
+    const back = d.firstChild; $sheet.appendChild(back);
+    const close = () => back.remove(); sheetControls(back, close);
+    const draw = () => {
+      const idx = ms.indexOf(x);
+      back.querySelector('.mults').innerHTML = ms.map((m) => `<button class="chip ${m === x ? 'on' : ''}" data-x="${m}">${fmtX(m)}</button>`).join('');
+      back.querySelector('.plist').innerHTML = F[g].map((r, fi) => `<button class="food pf ${fi === sel ? 'on' : ''}" data-f="${fi}"><span>${esc(r[0])}</span><b>${esc(r[idx + 1] || '–')}</b></button>`).join('');
+      back.querySelectorAll('.mults .chip').forEach((b) => { b.onclick = () => { x = +b.dataset.x; draw(); }; });
+      back.querySelectorAll('.pf').forEach((b) => { b.onclick = () => { if (!(F[g][+b.dataset.f][idx + 1])) return toast('No hay cantidad para ' + fmtX(x), true); pick(+b.dataset.f, x); close(); }; });
+      const on1 = back.querySelector('.mults .on'); if (on1) on1.scrollIntoView({ block: 'nearest', inline: 'center' });
+    };
+    draw();
+  }
   function menuMeal(i, done) {
     const P = window.PLAN_NUTRI, F = window.PLAN_FOODS, G = P.grupos, c = P.comidas[i];
     const menu = menuLoad(); let items = (menu[i] || []).slice();
@@ -259,16 +277,15 @@
       s.querySelector('#body').innerHTML = shown.map((g) => { const its = items.map((x, k) => [x, k]).filter(([x]) => x.g === g), sum = sumG(items, g), o = c.b[g] || 0;
         const ms = multsOf(G[g].max), left = st.obj[g] - st.eff[g];
         return `<div class="mg"><div class="mg-head"><b>${esc(G[g].nombre)}</b><span class="mtag ${sum === o ? 'ok' : sum ? 'part' : ''}">${nb(sum)} / ${o} B</span></div>
-          ${its.map(([x, k]) => `<div class="mi"><select data-k="${k}" class="mf">${F[g].map((r, fi) => `<option value="${fi}" ${fi === x.f ? 'selected' : ''}>${esc(r[0])}</option>`).join('')}</select>
-            <div class="mi-row"><select data-k="${k}" class="mx">${ms.map((m) => `<option value="${m}" ${m === x.x ? 'selected' : ''}>${fmtX(m)}</option>`).join('')}</select><b class="mg-g">${esc(foodAmount(g, x))}</b><button class="icon-btn mdel" data-k="${k}" aria-label="Quitar">✕</button></div></div>`).join('')}
+          ${its.map(([x, k]) => `<div class="mi pick"><button class="mi-btn" data-k="${k}"><span class="grow">${esc(F[g][x.f][0])}</span><span class="mi-x">${fmtX(x.x)}</span><b class="mg-g">${esc(foodAmount(g, x))}</b></button><button class="icon-btn mdel" data-k="${k}" aria-label="Quitar">✕</button></div>`).join('')}
           <button class="btn sm ghost block madd" data-g="${g}">＋ ${its.length ? 'Combinar con otro alimento' : 'Elegir alimento'}</button>
           ${left !== 0 ? `<p class="muted small" style="margin:6px 0 0">En el día: ${left > 0 ? 'faltan ' + nb(left) : 'sobran ' + nb(-left)} B de ${esc(G[g].corto)}.</p>` : ''}</div>`; }).join('')
         + (MENU_G.some((g) => !shown.includes(g)) ? `<div class="muted small" style="margin:10px 0 6px">Mover bloques de otro grupo a esta comida:</div><div class="chips">${MENU_G.filter((g) => !shown.includes(g)).map((g) => `<button class="chip mextra-g" data-g="${g}">＋ ${G[g].corto}</button>`).join('')}</div>` : '');
-      on(s, '.mf', 'change', (el) => { items[+el.dataset.k].f = +el.value; store(); draw(s); });
-      on(s, '.mx', 'change', (el) => { items[+el.dataset.k].x = +el.value; store(); draw(s); });
+      on(s, '.mi-btn', 'click', (b) => { const it = items[+b.dataset.k]; foodPicker(it.g, it.x, it.f, (f, x) => { it.f = f; it.x = x; store(); draw(s); }); });
       on(s, '.mdel', 'click', (b) => { items.splice(+b.dataset.k, 1); store(); draw(s); });
       on(s, '.madd', 'click', (b) => { const g = b.dataset.g, rest = (c.b[g] || 0) - sumG(items, g), ms = multsOf(G[g].max);
-        const x = ms.includes(rest) ? rest : 1; items.push({ g, f: 0, x }); store(); draw(s); });
+        const x = ms.includes(rest) ? rest : rest > ms[ms.length - 1] ? ms[ms.length - 1] : 1;
+        foodPicker(g, x, null, (f, xx) => { items.push({ g, f, x: xx }); store(); draw(s); }); });
       on(s, '.mextra-g', 'click', (b) => { s._extra = b.dataset.g; draw(s); });
     };
     $sheet.innerHTML = '';
@@ -280,25 +297,31 @@
       onSheetClosed(done);
     });
   }
+  function listPicker(title, rows, sel, pick) {
+    const d = document.createElement('div');
+    d.innerHTML = `<div class="sheet-back top"><div class="sheet">${SHEET_TOP}<h2>${esc(title)}</h2>${rows.map((r, i) => `<button class="food pf ${i === sel ? 'on' : ''}" data-i="${i}"><span>${esc(r[0])}${r[2] ? `<br><span class="muted small">${esc(r[2])}</span>` : ''}</span><b>${esc(r[1])}</b></button>`).join('')}</div></div>`;
+    const back = d.firstChild; $sheet.appendChild(back); const close = () => back.remove(); sheetControls(back, close);
+    back.querySelectorAll('.pf').forEach((b) => { b.onclick = () => { pick(+b.dataset.i); close(); }; });
+  }
   function menuExtras(done) {
     const P = window.PLAN_NUTRI, F = window.PLAN_FOODS, menu = menuLoad();
     menu.f = menu.f || []; menu.l = menu.l || [];
     const draw = (s) => {
+      const fr = P.frutas.map((r) => [r[1], r[2], r[0] + ' · ' + r[3]]), la = F.l.map((r) => [r[1], r[2], 'Lácteo ' + r[0].toLowerCase()]);
+      const item = (cls, n, r) => `<div class="mi pick"><button class="mi-btn ${cls}" data-n="${n}"><span class="grow">${esc(r[0])}<br><span class="muted small">${esc(r[2])}</span></span><b class="mg-g">${esc(r[1])}</b></button><button class="icon-btn ${cls}-del" data-n="${n}" aria-label="Quitar">✕</button></div>`;
       s.querySelector('#body').innerHTML = `<div class="mg"><div class="mg-head"><b>Fruta</b><span class="mtag ${menu.f.length >= 2 ? 'ok' : menu.f.length ? 'part' : ''}">${menu.f.length} / 2 R</span></div>
-          ${menu.f.map((k, n) => `<div class="mi"><div class="mi-row"><select class="ff" data-n="${n}">${P.frutas.map((r, fi) => `<option value="${fi}" ${fi === k ? 'selected' : ''}>${esc(r[0])}: ${esc(r[1])}</option>`).join('')}</select><button class="icon-btn fdel" data-n="${n}" aria-label="Quitar">✕</button></div>
-            <span class="muted small">${esc(P.frutas[k][2])} · ${esc(P.frutas[k][3])}</span></div>`).join('')}
+          ${menu.f.map((k, n) => item('ff', n, fr[k])).join('')}
           ${menu.f.length < 2 ? '<button class="btn sm ghost block" id="fadd">＋ Añadir fruta</button>' : ''}</div>
         <div class="mg"><div class="mg-head"><b>Lácteo</b><span class="mtag ${menu.l.length ? 'ok' : ''}">${menu.l.length} / 1 R</span></div>
-          ${menu.l.map((k, n) => `<div class="mi"><div class="mi-row"><select class="lf" data-n="${n}">${F.l.map((r, fi) => `<option value="${fi}" ${fi === k ? 'selected' : ''}>${esc(r[1])} (${esc(r[0].toLowerCase())})</option>`).join('')}</select><button class="icon-btn ldel" data-n="${n}" aria-label="Quitar">✕</button></div>
-            <span class="muted small">Cantidad: ${esc(F.l[k][2])}</span></div>`).join('')}
+          ${menu.l.map((k, n) => item('lf', n, la[k])).join('')}
           ${!menu.l.length ? '<button class="btn sm ghost block" id="ladd">＋ Elegir lácteo</button>' : ''}</div>`;
       const sv = () => { menuSave(menu); draw(s); };
-      on(s, '.ff', 'change', (el) => { menu.f[+el.dataset.n] = +el.value; sv(); });
-      on(s, '.fdel', 'click', (b) => { menu.f.splice(+b.dataset.n, 1); sv(); });
-      on(s, '.lf', 'change', (el) => { menu.l[+el.dataset.n] = +el.value; sv(); });
-      on(s, '.ldel', 'click', (b) => { menu.l.splice(+b.dataset.n, 1); sv(); });
-      const fa = s.querySelector('#fadd'); if (fa) fa.onclick = () => { menu.f.push(1); sv(); };
-      const la = s.querySelector('#ladd'); if (la) la.onclick = () => { menu.l.push(0); sv(); };
+      on(s, '.ff', 'click', (b) => listPicker('Fruta', fr, menu.f[+b.dataset.n], (i) => { menu.f[+b.dataset.n] = i; sv(); }));
+      on(s, '.ff-del', 'click', (b) => { menu.f.splice(+b.dataset.n, 1); sv(); });
+      on(s, '.lf', 'click', (b) => listPicker('Lácteo (1R)', la, menu.l[+b.dataset.n], (i) => { menu.l[+b.dataset.n] = i; sv(); }));
+      on(s, '.lf-del', 'click', (b) => { menu.l.splice(+b.dataset.n, 1); sv(); });
+      const fa = s.querySelector('#fadd'); if (fa) fa.onclick = () => listPicker('Fruta', fr, null, (i) => { menu.f.push(i); sv(); });
+      const lb = s.querySelector('#ladd'); if (lb) lb.onclick = () => listPicker('Lácteo (1R)', la, null, (i) => { menu.l.push(i); sv(); });
     };
     sheet(`<h2>Fruta y lácteo</h2><p class="muted small" style="margin-top:-6px">En cualquier momento del día.</p><div id="body"></div><button class="btn primary block" id="ok" style="margin-top:12px">Listo</button>`, (s) => {
       draw(s);
