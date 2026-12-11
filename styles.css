@@ -387,3 +387,21 @@ svg.bars .bar-g.sel path { fill: #d58bff; }
 .sheet-back.top h2 { margin-bottom: 8px; }
 .sortbar { display: flex; align-items: center; gap: 6px; margin: 2px 0 8px; }
 .sortbar .chip { min-width: 72px; justify-content: center; }
+
+/* ---------- Entrenos base ---------- */
+.trn-f button { border: 1px solid var(--c, var(--line)); background: transparent; color: #fff; border-radius: 99px; padding: 6px 12px; font-size: 13px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trn-f button.on { background: var(--c, var(--accent)); box-shadow: 0 0 8px var(--c, var(--accent)); }
+.tplgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.tplgrid label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tplgrid span { font-size: 11px; color: var(--muted); text-align: center; }
+.field .tplgrid input { min-height: 38px; padding: 6px 4px; text-align: center; border-radius: 10px; min-width: 0; width: 100%; }
+.tplex .inp { width: 100%; min-width: 0; }
+.tplex .check { margin: 0; }
+.pauta { display: block; color: var(--accent-2); line-height: 1.35; overflow-wrap: anywhere; }
+.ssmark { display: block; color: var(--muted); font-style: italic; }
+.last .up { color: #22c55e; }
+.tpl-list { margin: 8px 0 16px; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; }
+.tpl-list li { overflow-wrap: anywhere; }
+.tpl-list b { display: block; }
+.tplnote { color: #ddd; overflow-wrap: anywhere; }
+.list-item:disabled { opacity: .45; }

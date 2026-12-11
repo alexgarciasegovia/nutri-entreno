@@ -19,7 +19,39 @@
     fecha: w.fecha, hora: w.hora || null, deporte_id: w.deporte_id,
     duracion_min: w.duracion_min || null, intensidad: w.intensidad || null,
     distancia_km: w.distancia_km || null, notas: w.notas || null,
+    // plantilla_id solo si la app ya conoce los entrenos base (09_plantillas.sql ejecutado)
+    ...('plantilla_id' in w ? { plantilla_id: w.plantilla_id || null } : {}),
   });
+
+  // Entrenos base (plantillas). En Supabase se crean con 09_plantillas.sql; aquí, para el modo demo.
+  const EMPUJE_1 = [
+    { nombre: 'Press banca con barra', series: 4, reps: '6-8', rir: '2', descanso: "2:30-3'" },
+    { nombre: 'Press inclinado con mancuernas (banco 30°)', series: 3, reps: '8-10', rir: '1-2', descanso: "2'" },
+    { nombre: 'Press hombro en máquina PL090', series: 3, reps: '8-12', rir: '1', descanso: "2'" },
+    { nombre: 'Fondos en paralelas', series: 3, reps: '8-12', rir: '1-2', descanso: "2'", nota: 'Con lastre si pasas de 12' },
+    { nombre: 'Elevación lateral en polea a una mano', series: 3, reps: '12-15', rir: '0-1', descanso: '', ss: true },
+    { nombre: 'Extensión de tríceps sobre la cabeza en polea con cuerda', series: 3, reps: '10-15', rir: '0-1', descanso: "1:15'" },
+    { nombre: 'Cruce de poleas de alto a bajo', series: 2, reps: '12-15', rir: '0-1', descanso: "1'" },
+  ];
+  const TRACCION_1 = [
+    { nombre: 'Dominadas pronas', series: 4, reps: '6-10', rir: '1-2', descanso: "2:30'", nota: 'Con lastre si pasas de 10; con banda si no llegas a 6' },
+    { nombre: 'Remo en T con apoyo de pecho PL290', series: 3, reps: '8-10', rir: '1-2', descanso: "2'" },
+    { nombre: 'Jalón a una mano en polea alta, de rodillas', series: 3, reps: '10-12', rir: '1', descanso: "1:30'", nota: 'Por brazo' },
+    { nombre: 'Remo sentado iso-lateral PL300', series: 3, reps: '10-12', rir: '1', descanso: "1:30'" },
+    { nombre: 'Face pull en polea con cuerda', series: 3, reps: '12-15', rir: '1', descanso: '', ss: true },
+    { nombre: 'Curl inclinado con mancuernas', series: 3, reps: '10-12', rir: '0-1', descanso: "1:15'" },
+    { nombre: 'Curl en banco Scott con barra Z', series: 2, reps: '8-12', rir: '0-1', descanso: "1:30'" },
+  ];
+  const TPL_NOTE = 'Hipertrofia tren superior, ~60 min. Calentamiento 5 min: movilidad de hombro y 2-3 series de aproximación. Progresión: cuando todas las series lleguen al tope de reps con el RIR indicado, sube peso.';
+  const cleanTplEx = (e) => {
+    const r = { nombre: String(e.nombre || '').trim().slice(0, 160), series: Math.max(1, Math.min(20, Math.round(+e.series) || 1)) };
+    ['reps', 'rir', 'descanso', 'nota'].forEach((k) => { const v = String(e[k] == null ? '' : e[k]).trim().slice(0, k === 'nota' ? 200 : 20); if (v) r[k] = v; });
+    if (e.ejercicio_id) r.ejercicio_id = e.ejercicio_id;
+    if (e.ss) r.ss = true;
+    return r;
+  };
+  const cleanTemplate = (t) => ({ nombre: String(t.nombre || '').trim().slice(0, 60), deporte_id: t.deporte_id || null,
+    ejercicios: (t.ejercicios || []).filter((e) => e.nombre && String(e.nombre).trim()).map(cleanTplEx), notas: (t.notas || '').trim().slice(0, 2000) || null, activo: t.activo !== false });
 
   const MFIELDS = ['peso_kg', 'grasa_pct', 'cintura_cm', 'cadera_cm', 'pecho_cm', 'brazo_cm', 'muslo_cm'];
   const numify = (m) => { MFIELDS.forEach((k) => { if (m[k] != null) m[k] = +m[k]; }); return m; };
@@ -97,6 +129,13 @@
         return w.id ? ok(await sb.from('entrenos').update(row).eq('id', w.id).select().single()) : ok(await sb.from('entrenos').insert(row).select().single());
       },
       async deleteWorkout(id) { ok(await sb.from('entrenos').delete().eq('id', id)); },
+      // Entrenos base (plantillas)
+      async templates() { return ok(await sb.from('plantillas').select('*').order('created_at')); },
+      async saveTemplate(t) {
+        const row = cleanTemplate(t);
+        return t.id ? ok(await sb.from('plantillas').update(row).eq('id', t.id).select().single()) : ok(await sb.from('plantillas').insert(row).select().single());
+      },
+      async deleteTemplate(id) { ok(await sb.from('plantillas').delete().eq('id', id)); },
       // Peso, grasa y medidas
       async measures() { return ok(await sb.from('medidas').select('*').order('fecha')).map(numify); },
       async saveMeasure(m) {
@@ -180,7 +219,7 @@
       },
       // Última vez que hiciste un ejercicio (antes de una fecha)
       async lastSets(ejercicioId, nombre, beforeDate) {
-        let q = sb.from('entreno_series').select('*, entrenos!inner(fecha)').lt('entrenos.fecha', beforeDate).order('created_at', { ascending: false }).limit(60);
+        let q = sb.from('entreno_series').select('*, entrenos!inner(fecha)').lt('entrenos.fecha', beforeDate).or('kg.not.is.null,reps.not.is.null').order('created_at', { ascending: false }).limit(60);
         q = ejercicioId ? q.eq('ejercicio_id', ejercicioId) : q.eq('ejercicio_nombre', nombre);
         const rows = ok(await q).map(numS);
         if (!rows.length) return null;
@@ -270,6 +309,10 @@
         d.logs.push({ id: uid(), reto_id: rid, fecha: iso(x), valor: Math.round(28 + (40 - i) * 0.45 + Math.sin(i) * 2) });
       }
     }
+    if (!d.plantillas) {
+      const gym = d.deportes.find((x) => x.nombre === 'Gym');
+      d.plantillas = [['Empuje 1', EMPUJE_1], ['Tracción 1', TRACCION_1]].map(([nombre, ej]) => Object.assign({ id: uid() }, cleanTemplate({ nombre, deporte_id: gym && gym.id, ejercicios: ej, notas: TPL_NOTE })));
+    }
     save();
     return {
       demo: true,
@@ -298,6 +341,13 @@
         const x = Object.assign({ id: uid() }, row); d.entrenos.push(x); save(); return x;
       },
       async deleteWorkout(id) { d.entrenos = d.entrenos.filter((w) => w.id !== id); save(); },
+      async templates() { return d.plantillas.map((t) => JSON.parse(JSON.stringify(t))); },
+      async saveTemplate(t) {
+        const row = cleanTemplate(t);
+        if (t.id) { const x = d.plantillas.find((y) => y.id === t.id); Object.assign(x, row); save(); return x; }
+        const x = Object.assign({ id: uid() }, row); d.plantillas.push(x); save(); return x;
+      },
+      async deleteTemplate(id) { d.plantillas = d.plantillas.filter((t) => t.id !== id); d.entrenos.forEach((w) => { if (w.plantilla_id === id) w.plantilla_id = null; }); save(); },
       async measures() { return d.medidas.slice().sort((a, b) => a.fecha.localeCompare(b.fecha)).map((m) => Object.assign({}, m)); },
       async saveMeasure(m) {
         const row = cleanMeasure(m);
@@ -354,7 +404,7 @@
       async replaceSets(entrenoId, sets) { d.series = d.series.filter((x) => x.entreno_id !== entrenoId).concat(sets.map((x) => Object.assign({ id: uid() }, cleanSet(entrenoId, x)))); save(); },
       async lastSets(ejercicioId, nombre, beforeDate) {
         const fechaOf = (eid) => (d.entrenos.find((w) => w.id === eid) || {}).fecha;
-        const rows = d.series.filter((x) => (ejercicioId ? x.ejercicio_id === ejercicioId : x.ejercicio_nombre === nombre) && (fechaOf(x.entreno_id) || '9') < beforeDate);
+        const rows = d.series.filter((x) => (ejercicioId ? x.ejercicio_id === ejercicioId : x.ejercicio_nombre === nombre) && (x.kg != null || x.reps != null) && (fechaOf(x.entreno_id) || '9') < beforeDate);
         if (!rows.length) return null;
         const last = rows.reduce((a, r) => (fechaOf(r.entreno_id) > a ? fechaOf(r.entreno_id) : a), '');
         const eid = rows.find((r) => fechaOf(r.entreno_id) === last).entreno_id;
