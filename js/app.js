@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '9.4 · colores menú';
+  const VERSION = '9.5 · menú';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -251,9 +251,10 @@
         (menu.l || []).map((k) => { const r = F.l[k]; return `<div class="food"><span>${esc(r[1])}</span><b>${esc(r[2])}</b></div>`; })))}`);
   }
   // Lista completa de alimentos del grupo con los gramos según los bloques elegidos
-  function foodPicker(g, x, sel, pick) {
+  function foodPicker(g, x, sel, pick, ctx) {
     const G = window.PLAN_NUTRI.grupos, F = window.PLAN_FOODS, ms = multsOf(G[g].max), d = document.createElement('div');
     d.innerHTML = `<div class="sheet-back top"><div class="sheet">${SHEET_TOP}<h2>${esc(G[g].nombre)}</h2>
+      ${ctx ? `<div class="need"><span>${esc(ctx.meal)}: <b>${nb(ctx.mp)} / ${nb(ctx.mo)} B</b></span><span>Día: <b>${nb(ctx.dp)} / ${nb(ctx.do)} B</b></span></div>` : ''}
       <p class="muted small" style="margin-top:-6px">Elige los bloques y toca el alimento. Cantidades en crudo.</p>
       <div class="mults"></div><div class="plist"></div></div></div>`;
     const back = d.firstChild; $sheet.appendChild(back);
@@ -272,6 +273,7 @@
     const P = window.PLAN_NUTRI, F = window.PLAN_FOODS, G = P.grupos, c = P.comidas[i];
     const menu = menuLoad(); let items = (menu[i] || []).slice();
     const store = () => { menu[i] = items; menuSave(menu); };
+    const ctxOf = (g) => { const st = menuStatus(Object.assign({}, menu, { [i]: items })); return { meal: c.nombre, mp: sumG(items, g), mo: c.b[g] || 0, dp: st.put[g], do: st.obj[g] }; };
     const draw = (s) => {
       const shown = MENU_G.filter((g) => c.b[g] || items.some((x) => x.g === g) || s._extra === g);
       const st = menuStatus(Object.assign({}, menu, { [i]: items }));
@@ -282,11 +284,11 @@
           <button class="btn sm ghost block madd" data-g="${g}">＋ ${its.length ? 'Combinar con otro alimento' : 'Elegir alimento'}</button>
           ${left !== 0 ? `<p class="muted small" style="margin:6px 0 0">En el día: ${left > 0 ? 'faltan ' + nb(left) : 'sobran ' + nb(-left)} B de ${esc(G[g].corto)}.</p>` : ''}</div>`; }).join('')
         + (MENU_G.some((g) => !shown.includes(g)) ? `<div class="muted small" style="margin:10px 0 6px">Mover bloques de otro grupo a esta comida:</div><div class="chips">${MENU_G.filter((g) => !shown.includes(g)).map((g) => `<button class="chip mextra-g" data-g="${g}">＋ ${G[g].corto}</button>`).join('')}</div>` : '');
-      on(s, '.mi-btn', 'click', (b) => { const it = items[+b.dataset.k]; foodPicker(it.g, it.x, it.f, (f, x) => { it.f = f; it.x = x; store(); draw(s); }); });
+      on(s, '.mi-btn', 'click', (b) => { const it = items[+b.dataset.k]; foodPicker(it.g, it.x, it.f, (f, x) => { it.f = f; it.x = x; store(); draw(s); }, ctxOf(it.g)); });
       on(s, '.mdel', 'click', (b) => { items.splice(+b.dataset.k, 1); store(); draw(s); });
       on(s, '.madd', 'click', (b) => { const g = b.dataset.g, rest = (c.b[g] || 0) - sumG(items, g), ms = multsOf(G[g].max);
         const x = ms.includes(rest) ? rest : rest > ms[ms.length - 1] ? ms[ms.length - 1] : 1;
-        foodPicker(g, x, null, (f, xx) => { items.push({ g, f, x: xx }); store(); draw(s); }); });
+        foodPicker(g, x, null, (f, xx) => { items.push({ g, f, x: xx }); store(); draw(s); }, ctxOf(g)); });
       on(s, '.mextra-g', 'click', (b) => { s._extra = b.dataset.g; draw(s); });
     };
     $sheet.innerHTML = '';

@@ -382,3 +382,6 @@ svg.bars .bar-g.sel path { fill: #d58bff; }
 .sheet-back.top .mults { position: sticky; top: 0; background: var(--surface-2); z-index: 1; padding-top: 4px; }
 .mtag.miss { border-color: rgba(255, 77, 109, .6); color: var(--danger); }
 .menu-tot .miss b { color: var(--danger); }
+.need { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: -4px 0 10px; font-size: 14px; color: var(--muted); }
+.need b { color: #fff; }
+.sheet-back.top h2 { margin-bottom: 8px; }
