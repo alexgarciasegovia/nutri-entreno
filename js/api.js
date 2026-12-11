@@ -39,6 +39,12 @@
   const cleanSet = (entrenoId, x) => ({ entreno_id: entrenoId, ejercicio_id: x.ejercicio_id || null, ejercicio_nombre: x.ejercicio_nombre, orden: x.orden || 0, serie: x.serie || 1,
     kg: x.kg == null || x.kg === '' ? null : x.kg, reps: x.reps == null || x.reps === '' ? null : x.reps, rpe: x.rpe || null, nota: x.nota || null });
 
+  const cleanEval = (e) => {
+    const datos = {};
+    Object.keys(e.datos || {}).forEach((k) => { const v = e.datos[k]; if (v !== '' && v != null && (typeof v === 'number' ? isFinite(v) : String(v).length <= 200)) datos[k] = v; });
+    return { fecha: e.fecha, numero: e.numero ? +e.numero : null, profesional: (e.profesional || '').trim() || null, datos, nota: (e.nota || '').trim() || null };
+  };
+
   const cleanPhoto = (p) => ({ fecha: p.fecha, tipo: p.tipo || 'progreso', nota: (p.nota || '').trim() || null });
 
   // ---------------------------------------------------------------- SUPABASE
@@ -100,6 +106,14 @@
         return ok(await sb.from('medidas').upsert(row, { onConflict: 'user_id,fecha' }).select().single());
       },
       async deleteMeasure(id) { ok(await sb.from('medidas').delete().eq('id', id)); },
+      // Evaluaciones antropométricas del nutricionista
+      async evaluations() { return ok(await sb.from('evaluaciones').select('*').order('fecha')); },
+      async saveEvaluation(e) {
+        const row = cleanEval(e);
+        if (e.id) return ok(await sb.from('evaluaciones').update(row).eq('id', e.id).select().single());
+        return ok(await sb.from('evaluaciones').upsert(row, { onConflict: 'user_id,fecha' }).select().single());
+      },
+      async deleteEvaluation(id) { ok(await sb.from('evaluaciones').delete().eq('id', id)); },
       // Fotos (bucket privado; se ven con enlaces firmados que caducan en 1 h)
       async photos() {
         const rows = ok(await sb.from('fotos').select('*').order('fecha', { ascending: false }).order('created_at', { ascending: false }));
@@ -292,6 +306,14 @@
         save(); return row;
       },
       async deleteMeasure(id) { d.medidas = d.medidas.filter((m) => m.id !== id); save(); },
+      async evaluations() { return (d.evaluaciones || []).slice().sort((a, b) => a.fecha.localeCompare(b.fecha)).map((x) => JSON.parse(JSON.stringify(x))); },
+      async saveEvaluation(e) {
+        d.evaluaciones = d.evaluaciones || []; const row = cleanEval(e);
+        const x = d.evaluaciones.find((y) => (e.id && y.id === e.id) || (!e.id && y.fecha === row.fecha));
+        if (x) Object.assign(x, row); else d.evaluaciones.push(Object.assign({ id: uid() }, row));
+        save(); return row;
+      },
+      async deleteEvaluation(id) { d.evaluaciones = (d.evaluaciones || []).filter((x) => x.id !== id); save(); },
       async photos() { return (d.fotos || []).slice().sort((a, b) => b.fecha.localeCompare(a.fecha) || b.created_at.localeCompare(a.created_at)).map((x) => Object.assign({}, x)); },
       async addPhoto(meta, blob) {
         // En demo la foto se guarda reducida en este navegador

@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '9.0 · nutrición';
+  const VERSION = '9.1 · evaluaciones';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1199,11 +1199,16 @@
         <span class="muted small">${esc(MEAS.filter((x) => m[x[0]] != null).map((x) => x[1] + ' ' + num(m[x[0]], x[3]) + ' ' + x[2]).join(' · '))}</span>${m.nota ? `<span class="small note">${esc(m.nota)}</span>` : ''}</span><span class="chev">${I.chev}</span></button>`).join('')}</div>
       ${hist.length > 8 ? `<button class="btn ghost block" id="more" style="margin-top:8px">${PROF.all ? 'Ver menos' : 'Ver todo (' + hist.length + ')'}</button>` : ''}`
       : `<div class="empty-state">Aún no hay registros.<br><span class="small">Pulsa «＋ Registrar» para apuntar tu peso y tu % de grasa.</span></div>`}
+      <div class="row" style="justify-content:space-between;margin:18px 0 8px"><div class="section-title" style="margin:0">Evaluaciones</div>
+        <button class="btn sm primary" id="adde">＋ Añadir</button></div>
+      <div id="evals"><div class="muted small">Cargando evaluaciones…</div></div>
       <div class="row" style="justify-content:space-between;margin:18px 0 8px"><div class="section-title" style="margin:0">Fotos</div>
         <button class="btn sm primary" id="addf">＋ Foto</button></div>
       <div id="fotos"><div class="muted small">Cargando fotos…</div></div>
 `;
     photosSection(main.querySelector('#fotos'), main.querySelector('#addf'));
+    evalSection(main.querySelector('#evals'), () => viewProfile(main));
+    main.querySelector('#adde').onclick = () => evalForm(null, () => viewProfile(main));
 
     const rerender = () => viewProfile(main);
     main.querySelector('#settings').onclick = () => { location.hash = 'ajustes'; };
@@ -1216,6 +1221,102 @@
     on(main, '[data-m]', 'click', (b) => measureSheet(ms.find((m) => m.id === b.dataset.m), ms, rerender));
     const more = main.querySelector('#more'); if (more) more.onclick = () => { PROF.all = !PROF.all; rerender(); };
     main.querySelectorAll('.chart').forEach((el) => lineChart(el, series(el.dataset.k), el.dataset.u));
+  }
+
+  // ---------------------------------------------------------------- EVALUACIONES DEL NUTRICIONISTA
+  // [clave, etiqueta, unidad, decimales] · decimales null = texto
+  const EVAL = [
+    ['Datos', [['edad', 'Edad', 'años', 1], ['peso', 'Peso', 'kg', 2], ['talla', 'Talla', 'cm', 1], ['imc', 'IMC', '', 2], ['imc_txt', 'IMC · valoración', '', null], ['ict', 'Índice cintura/talla', '', 2], ['ict_txt', 'Cintura/talla · valoración', '', null]]],
+    ['Pliegues', [['pl_triceps', 'Tríceps', 'mm', 1], ['pl_subescapular', 'Subescapular', 'mm', 1], ['pl_biceps', 'Bíceps', 'mm', 1], ['pl_cresta', 'Cresta ilíaca', 'mm', 1], ['pl_supraespinal', 'Supraespinal', 'mm', 1], ['pl_abdominal', 'Abdominal', 'mm', 1], ['pl_muslo', 'Muslo', 'mm', 1], ['pl_pierna', 'Pierna', 'mm', 1], ['sum6', 'Σ 6 pliegues', 'mm', 1], ['sum8', 'Σ 8 pliegues', 'mm', 1]]],
+    ['Perímetros', [['pe_brazo_rel', 'Brazo relajado', 'cm', 1], ['pe_brazo_con', 'Brazo contraído', 'cm', 1], ['pe_cintura', 'Cintura', 'cm', 1], ['pe_cadera', 'Caderas', 'cm', 1], ['pe_muslo', 'Muslo', 'cm', 1], ['pe_pierna', 'Pierna', 'cm', 1]]],
+    ['Diámetros', [['di_humero', 'Húmero', 'cm', 1], ['di_muneca', 'Muñeca', 'cm', 1], ['di_femur', 'Fémur', 'cm', 1]]],
+    ['Índices', [['icc', 'Índice cintura/cadera', '', 2], ['icc_txt', 'Cintura/cadera · valoración', '', null], ['ime', 'Índice músculo/esquelético', '', 1], ['ime_txt', 'Músculo/esquelético · valoración', '', null]]],
+    ['Composición corporal', [['mm_pct', 'Masa muscular (Lee)', '%', 1], ['mm_kg', 'Masa muscular (Lee)', 'kg', 2], ['mo_pct', 'Masa ósea (Rocha)', '%', 1], ['mo_kg', 'Masa ósea (Rocha)', 'kg', 2], ['mr_pct', 'Masa residual', '%', 1], ['mr_kg', 'Masa residual', 'kg', 2],
+      ['mgf_pct', 'Masa grasa (Faulkner)', '%', 1], ['mgf_kg', 'Masa grasa (Faulkner)', 'kg', 2], ['mgc_pct', 'Masa grasa (Carter)', '%', 1], ['mgc_kg', 'Masa grasa (Carter)', 'kg', 2], ['mg_withers', 'Masa grasa (gráfico, Withers)', '%', 2]]],
+    ['Áreas musculares', [['am_brazo', 'Brazo', 'cm²', 1], ['am_muslo', 'Muslo', 'cm²', 1], ['am_pierna', 'Pierna', 'cm²', 1]]],
+    ['Perímetros corregidos', [['pc_brazo', 'Brazo', 'cm', 1], ['pc_muslo', 'Muslo', 'cm', 1], ['pc_pierna', 'Pierna', 'cm', 1], ['pc_suma', 'Suma perímetros corregidos', 'cm', 1]]],
+    ['Somatotipo', [['endo', 'Endomorfia', '', 2], ['meso', 'Mesomorfia', '', 2], ['ecto', 'Ectomorfia', '', 2], ['soma_x', 'X', '', 2], ['soma_y', 'Y', '', 2]]]
+  ];
+  const EVAL_F = {}; EVAL.forEach((g) => g[1].forEach((f) => { EVAL_F[f[0]] = f; }));
+  // Gráficas de evolución disponibles
+  const EVAL_CH = [['peso', 'Peso'], ['sum6', 'Σ6 pliegues'], ['sum8', 'Σ8 pliegues'], ['mgf_pct', '% grasa Faulkner'], ['mgc_pct', '% grasa Carter'], ['mm_kg', 'Músculo kg'], ['pe_cintura', 'Cintura'], ['pc_suma', 'Σ perím. corregidos']];
+  const EV = { ch: localStorage.getItem('ne_eval_ch') || 'peso' };
+  const evLabel = (f) => f[1] + (f[2] ? ' (' + f[2] + ')' : '');
+  const evVal = (f, v) => v == null || v === '' ? '–' : f[3] == null ? String(v) : num(v, f[3]) + (f[2] ? ' ' + f[2] : '');
+  const evTitle = (e) => 'Evaluación' + (e.numero ? ' #' + e.numero : '') + ' · ' + parse(e.fecha).toLocaleDateString('es-ES');
+
+  async function evalSection(box, done) {
+    let evs = [];
+    try { evs = await API.evaluations(); } catch (e) { box.innerHTML = `<div class="empty-state small">No se pudieron cargar las evaluaciones.<br><span class="muted">${esc(e.message)}</span></div>`; return; }
+    const last = evs[evs.length - 1];
+    if (!last) { box.innerHTML = `<div class="empty-state">Aún no hay evaluaciones.<br><span class="small">Pulsa «＋ Añadir» para meter la de tu nutricionista o importarla.</span></div>`; return; }
+    const prev = evs[evs.length - 2];
+    const kpi = (k) => { const f = EVAL_F[k], v = last.datos[k], p = prev && prev.datos[k];
+      const d = v != null && p != null ? v - p : null;
+      return `<div class="stat"><b>${v == null ? '–' : num(v, f[3] > 1 ? 1 : f[3])}</b><span>${esc(f[1].replace(/ \(.*\)/, ''))}${f[2] ? ' · ' + f[2] : ''}</span>${d != null ? `<small class="delta">${d > 0 ? '+' : d < 0 ? '−' : '±'}${num(Math.abs(d), 1)}</small>` : ''}</div>`; };
+    const pts = evs.filter((e) => e.datos[EV.ch] != null).map((e) => ({ x: e.fecha, y: +e.datos[EV.ch] }));
+    box.innerHTML = `<button class="card ev-last" data-ev="${last.id}"><div class="row"><span class="grow"><b>${esc(evTitle(last))}</b><br><span class="muted small">${esc(last.profesional || '')}</span></span><span class="chev">${I.chev}</span></div>
+        <div class="stat-row ev-kpis">${kpi('peso')}${kpi('sum6')}${kpi('mgf_pct')}${kpi('mm_kg')}</div></button>
+      <div class="chips ev-ch">${EVAL_CH.map((c) => `<button class="chip ${c[0] === EV.ch ? 'on' : ''}" data-c="${c[0]}">${esc(c[1])}</button>`).join('')}</div>
+      <div class="card chart-card"><span class="muted small">${esc(evLabel(EVAL_F[EV.ch]))} · ${evs.length} ${evs.length === 1 ? 'evaluación' : 'evaluaciones'}</span><div class="chart" id="evchart"></div></div>
+      ${evs.length > 1 ? `<div class="wlist">${evs.slice().reverse().slice(1).map((e) => `<button class="wcard" data-ev="${e.id}" style="--c:var(--accent-2)"><span class="bar"></span><span class="grow"><b>${esc(evTitle(e))}</b><span class="muted small">${e.datos.peso != null ? num(e.datos.peso, 1) + ' kg' : ''}${e.datos.sum6 != null ? ' · Σ6 ' + num(e.datos.sum6, 1) + ' mm' : ''}</span></span><span class="chev">${I.chev}</span></button>`).join('')}</div>` : ''}`;
+    lineChart(box.querySelector('#evchart'), pts, EVAL_F[EV.ch][2] || '');
+    on(box, '.ev-ch .chip', 'click', (b) => { EV.ch = b.dataset.c; localStorage.setItem('ne_eval_ch', EV.ch); evalSection(box, done); });
+    on(box, '[data-ev]', 'click', (b) => evalDetail(evs.find((e) => e.id === b.dataset.ev), evs, done));
+  }
+
+  function evalDetail(e, evs, done) {
+    const prev = evs.filter((x) => x.fecha < e.fecha).slice(-1)[0];
+    sheet(`<h2>${esc(evTitle(e))}</h2>${e.profesional ? `<p class="muted small" style="margin-top:-6px">${esc(e.profesional)}</p>` : ''}
+      ${prev ? `<p class="muted small">Entre paréntesis, la diferencia con la evaluación del ${esc(fmtShort(prev.fecha))}.</p>` : ''}
+      ${EVAL.map((g) => { const rows = g[1].filter((f) => e.datos[f[0]] != null && e.datos[f[0]] !== ''); if (!rows.length) return '';
+        return `<div class="section-title">${esc(g[0])}</div><div class="ev-table">${rows.map((f) => { const v = e.datos[f[0]], p = prev && prev.datos[f[0]];
+          const d = f[3] != null && p != null ? v - p : null;
+          return `<div class="ev-row"><span>${esc(f[1])}</span><b>${esc(evVal(f, v))}${d != null && d !== 0 ? ` <small class="muted">(${d > 0 ? '+' : '−'}${num(Math.abs(d), f[3])})</small>` : ''}</b></div>`; }).join('')}</div>`; }).join('')}
+      ${e.nota ? `<div class="section-title">Nota</div><p>${esc(e.nota)}</p>` : ''}
+      <button class="btn block" id="edit" style="margin-top:14px">Editar</button>`, (s) => {
+      s.querySelector('#edit').onclick = () => evalForm(e, done);
+    });
+  }
+
+  function evalForm(e, done) {
+    e = JSON.parse(JSON.stringify(e || { fecha: today(), datos: {} }));
+    const inp = (f) => { const v = e.datos[f[0]];
+      return `<label class="field"><span>${esc(evLabel(f))}</span><input data-k="${f[0]}" type="text" ${f[3] == null ? 'maxlength="200"' : 'inputmode="decimal" autocomplete="off"'} value="${v == null ? '' : esc(f[3] == null ? v : String(v).replace('.', ','))}"></label>`; };
+    sheet(`<h2>${e.id ? 'Editar evaluación' : 'Nueva evaluación'}</h2>
+      ${!e.id ? `<label class="btn block" style="margin-bottom:12px"><input type="file" id="file" accept=".json,application/json" hidden>Importar desde archivo .json</label>` : ''}
+      <form id="f">
+      <div class="grid2"><label class="field"><span>Fecha</span><input type="date" id="fecha" value="${esc(e.fecha)}" required></label>
+        <label class="field"><span>Número</span><input id="numero" type="text" inputmode="numeric" value="${esc(e.numero || '')}" placeholder="Ej.: 2"></label></div>
+      <label class="field"><span>Profesional</span><input id="prof" maxlength="120" value="${esc(e.profesional || '')}"></label>
+      ${EVAL.map((g, i) => `<details ${i < 2 ? 'open' : ''}><summary>${esc(g[0])}</summary><div class="grid2" style="margin-top:10px">${g[1].map(inp).join('')}</div></details>`).join('')}
+      <label class="field" style="margin-top:12px"><span>Nota</span><input id="nota" maxlength="1000" value="${esc(e.nota || '')}"></label>
+      <button class="btn primary block" id="save">Guardar</button>
+      ${e.id ? '<button type="button" class="btn danger block" id="del" style="margin-top:8px">Borrar evaluación</button>' : ''}</form>`, (s) => {
+      const file = s.querySelector('#file');
+      if (file) file.onchange = async () => {
+        try {
+          const j = JSON.parse(await file.files[0].text());
+          if (!j.fecha || !j.datos) throw new Error('El archivo no es una evaluación');
+          await API.saveEvaluation({ fecha: j.fecha, numero: j.numero, profesional: j.profesional, nota: j.nota, datos: j.datos });
+          closeSheet(); toast('Evaluación importada'); done();
+        } catch (err) { fail(err); }
+      };
+      s.querySelector('#f').onsubmit = async (ev) => {
+        ev.preventDefault();
+        const datos = {};
+        s.querySelectorAll('[data-k]').forEach((x) => { const f = EVAL_F[x.dataset.k], v = x.value.trim(); if (v === '') return;
+          if (f[3] == null) datos[f[0]] = v; else { const n = +v.replace(',', '.'); if (isFinite(n)) datos[f[0]] = n; } });
+        if (!Object.keys(datos).length) return toast('Apunta al menos un dato', true);
+        const b = s.querySelector('#save'); b.disabled = true;
+        try {
+          await API.saveEvaluation({ id: e.id, fecha: s.querySelector('#fecha').value, numero: s.querySelector('#numero').value, profesional: s.querySelector('#prof').value, nota: s.querySelector('#nota').value, datos });
+          closeSheet(); toast('Evaluación guardada'); done();
+        } catch (err) { fail(err); b.disabled = false; }
+      };
+      const del = s.querySelector('#del');
+      if (del) del.onclick = () => confirmSheet('¿Borrar esta evaluación?', 'No se puede deshacer.', 'Borrar', async () => { await API.deleteEvaluation(e.id); toast('Evaluación borrada'); done(); });
+    });
   }
 
   function profileSheet(p, done) {
