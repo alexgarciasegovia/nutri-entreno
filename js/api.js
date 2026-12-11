@@ -153,6 +153,9 @@
         return ok(await sb.from('evaluaciones').upsert(row, { onConflict: 'user_id,fecha' }).select().single());
       },
       async deleteEvaluation(id) { ok(await sb.from('evaluaciones').delete().eq('id', id)); },
+      // Menús guardados (uno por día)
+      async getMenu(fecha) { return ok(await sb.from('menus').select('*').eq('fecha', fecha).maybeSingle()); },
+      async saveMenu(m) { return ok(await sb.from('menus').upsert({ fecha: m.fecha, datos: m.datos, resumen: m.resumen, completo: !!m.completo }, { onConflict: 'user_id,fecha' }).select().single()); },
       // Fotos (bucket privado; se ven con enlaces firmados que caducan en 1 h)
       async photos() {
         const rows = ok(await sb.from('fotos').select('*').order('fecha', { ascending: false }).order('created_at', { ascending: false }));
@@ -364,6 +367,8 @@
         save(); return row;
       },
       async deleteEvaluation(id) { d.evaluaciones = (d.evaluaciones || []).filter((x) => x.id !== id); save(); },
+      async getMenu(fecha) { return (d.menus || {})[fecha] || null; },
+      async saveMenu(m) { d.menus = d.menus || {}; d.menus[m.fecha] = Object.assign({}, m); save(); return m; },
       async photos() { return (d.fotos || []).slice().sort((a, b) => b.fecha.localeCompare(a.fecha) || b.created_at.localeCompare(a.created_at)).map((x) => Object.assign({}, x)); },
       async addPhoto(meta, blob) {
         // En demo la foto se guarda reducida en este navegador

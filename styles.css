@@ -405,3 +405,5 @@ svg.bars .bar-g.sel path { fill: #d58bff; }
 .tpl-list b { display: block; }
 .tplnote { color: #ddd; overflow-wrap: anywhere; }
 .list-item:disabled { opacity: .45; }
+.menu-btns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.menu-btns .btn { padding: 0 6px; }

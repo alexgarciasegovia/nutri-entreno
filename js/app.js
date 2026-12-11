@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '10.0 · entrenos';
+  const VERSION = '10.1 · guardar menú';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -245,12 +245,30 @@
       <div class="menu-tot">${MENU_G.map((g) => `<div class="${st.eff[g] === st.obj[g] ? 'ok' : 'miss'}"><b>${nb(st.put[g])}/${st.obj[g]}</b><span>${G[g].corto}</span></div>`).join('')}</div>
       ${st.conv ? `<p class="muted small" style="margin:6px 0 0">Contando 1 P. grasa = 1 P. magra + 1 grasa (${nb(Math.abs(st.conv))} ${Math.abs(st.conv) === 1 ? 'bloque convertido' : 'bloques convertidos'}).</p>` : ''}
       ${msgs ? '' : '<p class="menu-done">✓ Menú completo: cumples el total del día.</p>'}
-      <div class="row" style="margin-top:10px"><button class="btn sm grow" id="mview">Ver menú</button><button class="btn sm ghost grow" id="mclear">Vaciar</button></div></div>`;
+      <div class="menu-btns"><button class="btn sm" id="mview">Ver menú</button><button class="btn sm primary" id="msave">Guardar</button><button class="btn sm ghost" id="mclear">Vaciar</button></div>
+      <p class="muted small" id="msaved" style="margin:6px 0 0;text-align:center"></p></div>`;
     on(box, '.menu-meal', 'click', (b) => b.dataset.i === 'fl' ? menuExtras(() => menuCard(box)) : menuMeal(+b.dataset.i, () => menuCard(box)));
-    box.querySelector('#mclear').onclick = () => confirmSheet('¿Vaciar el menú de hoy?', 'Se borra lo que has elegido hoy.', 'Vaciar', async () => { localStorage.removeItem(menuKey()); menuCard(box); });
+    box.querySelector('#mclear').onclick = () => confirmSheet('¿Vaciar el menú de hoy?', 'Se borra lo que has elegido hoy.', 'Vaciar', async () => { menuSave({}); menuCard(box); });
     box.querySelector('#mview').onclick = () => menuView(menu);
+    box.querySelector('#msave').onclick = async (ev) => {
+      const b = ev.currentTarget; b.disabled = true;
+      try { await API.saveMenu({ fecha: today(), datos: menu, resumen: menuText(menu), completo: menuComplete(menu) }); localStorage.setItem(menuKey() + '_saved', JSON.stringify(menu)); toast('Menú guardado'); menuCard(box); }
+      catch (e) { fail(e); b.disabled = false; }
+    };
+    const saved = localStorage.getItem(menuKey() + '_saved');
+    box.querySelector('#msaved').textContent = saved == null ? '' : saved === JSON.stringify(menu) ? '✓ Guardado' : 'Tienes cambios sin guardar';
   }
   const foodAmount = (g, it) => { const ms = multsOf(window.PLAN_NUTRI.grupos[g].max); const r = window.PLAN_FOODS[g][it.f]; return r ? (r[ms.indexOf(it.x) + 1] || '–') : '–'; };
+  function menuText(menu) {
+    const P = window.PLAN_NUTRI, F = window.PLAN_FOODS, G = P.grupos, L = [];
+    P.comidas.forEach((c, i) => { const its = MENU_G.flatMap((g) => (menu[i] || []).filter((x) => x.g === g));
+      L.push(c.nombre + ':' + (its.length ? '' : ' (vacío)')); its.forEach((x) => L.push('- ' + F[x.g][x.f][0] + ' · ' + G[x.g].corto + ' ' + fmtX(x.x) + ' · ' + foodAmount(x.g, x))); });
+    L.push('Fruta y lácteo:'); (menu.f || []).forEach((k) => L.push('- Fruta ' + P.frutas[k][0].toLowerCase() + ' (' + P.frutas[k][1] + ') · ' + P.frutas[k][2]));
+    (menu.l || []).forEach((k) => L.push('- ' + F.l[k][1] + ' · ' + F.l[k][2]));
+    const st = menuStatus(menu); L.push('Total: ' + MENU_G.map((g) => G[g].corto + ' ' + nb(st.put[g]) + '/' + st.obj[g]).join(', ') + ', Fruta ' + st.fruta + '/2, Lácteo ' + st.lacteo + '/1');
+    return L.join('\n').slice(0, 5000);
+  }
+  const menuComplete = (menu) => { const st = menuStatus(menu); return MENU_G.every((g) => st.eff[g] === st.obj[g]) && st.fruta >= 2 && st.lacteo >= 1; };
   function menuView(menu) {
     const P = window.PLAN_NUTRI, F = window.PLAN_FOODS, G = P.grupos;
     const block = (title, rows) => `<div class="section-title">${esc(title)}</div>${rows.length ? rows.join('') : '<p class="muted small">Sin elegir.</p>'}`;
@@ -406,7 +424,8 @@
     on(main, '.plan-head .info-btn, .section-title > .info-btn', 'click', (b) => showInfo(b.dataset.info));
     main.querySelector('#crudo').onclick = showCrudo;
     main.querySelector('#indic').onclick = () => showInfo('indicaciones');
-    menuCard(main.querySelector('#menu'));
+    const mbox = main.querySelector('#menu'); menuCard(mbox);
+    if (!localStorage.getItem(menuKey())) API.getMenu(today()).then((r) => { if (r && r.datos && !localStorage.getItem(menuKey())) { menuSave(r.datos); localStorage.setItem(menuKey() + '_saved', JSON.stringify(r.datos)); if (mbox.isConnected) menuCard(mbox); } }).catch(() => {});
     renderTable();
   }
 
