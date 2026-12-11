@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '10.2 · menús guardados';
+  const VERSION = '10.3 · compartir entrenos';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,6 +24,21 @@
     { id: 'nutricion', label: 'Nutrición', ic: I.nutri },
     { id: 'perfil', label: 'Perfil', ic: I.perfil },
   ];
+
+  // ---------------------------------------------------------------- USUARIO: secciones y color
+  // perfil.nutricion = ve Nutrición y Evaluaciones · perfil.tema = 'lila' | 'verde'
+  const ME = (() => { try { return Object.assign({ nutricion: true, tema: 'lila' }, JSON.parse(localStorage.getItem('ne_me'))); } catch (e) { return { nutricion: true, tema: 'lila' }; } })();
+  const TEMA_C = { lila: '#b026ff', verde: '#39ff14' };
+  const applyTheme = () => {
+    document.documentElement.dataset.tema = ME.tema === 'verde' ? 'verde' : 'lila';
+    localStorage.setItem('ne_me', JSON.stringify({ nutricion: ME.nutricion, tema: ME.tema }));
+  };
+  applyTheme();
+  async function loadMe() {
+    try { const p = await API.getProfile(); if (p) { ME.nutricion = p.nutricion !== false; ME.tema = p.tema || 'lila'; applyTheme(); } } catch (e) { /* sin conexión: se usa lo guardado */ }
+  }
+  const tabs = () => TABS.filter((t) => t.id !== 'nutricion' || ME.nutricion);
+  const accent2 = () => getComputedStyle(document.documentElement).getPropertyValue('--accent-2').trim() || '#b026ff';
 
   // ---------------------------------------------------------------- UTILIDADES UI
   let toastT;
@@ -100,6 +115,7 @@
       if (!u) return renderLogin();
       if (pinData() && !unlocked) return renderLock();
       unlocked = true;
+      await loadMe();
       renderShell();
     } catch (e) { fail(e); renderLogin(); }
   }
@@ -142,14 +158,14 @@
   }
 
   // ---------------------------------------------------------------- ESTRUCTURA
-  const currentTab = () => { let h = location.hash.slice(1); if (h === 'retos') h = 'entrenos'; return h === 'ajustes' || TABS.some((t) => t.id === h) ? h : 'calendario'; };
+  const currentTab = () => { let h = location.hash.slice(1); if (h === 'retos') h = 'entrenos'; return h === 'ajustes' || tabs().some((t) => t.id === h) ? h : 'calendario'; };
   window.addEventListener('hashchange', () => { if (unlocked && document.querySelector('.tabbar')) renderShell(); });
 
   function renderShell() {
     const tab = currentTab(), isSet = tab === 'ajustes', t = isSet ? { label: 'Ajustes' } : TABS.find((x) => x.id === tab), navOn = isSet ? 'perfil' : tab;
     $app.innerHTML = `<header class="topbar">${isSet ? '<button class="icon-btn" id="back" aria-label="Volver al perfil">‹</button>' : LOGO}<h1>${t.label}</h1>${API.demo ? '<span class="badge">Demo</span>' : ''}</header>
       <main class="main" id="main"></main>
-      <nav class="tabbar">${TABS.map((x) => `<button data-t="${x.id}" class="${x.id === navOn ? 'on' : ''}">${x.ic}<span>${x.label}</span></button>`).join('')}</nav>`;
+      <nav class="tabbar">${tabs().map((x) => `<button data-t="${x.id}" class="${x.id === navOn ? 'on' : ''}">${x.ic}<span>${x.label}</span></button>`).join('')}</nav>`;
     if (isSet) $app.querySelector('#back').onclick = () => { location.hash = 'perfil'; };
     on($app, '.tabbar button', 'click', (b) => { RETO.open = null; if (location.hash.slice(1) === b.dataset.t) renderShell(); else location.hash = b.dataset.t; });
     const main = $app.querySelector('#main');
@@ -547,16 +563,21 @@
       from = monday(CAL.date); to = addDays(from, 6);
       label = range === 'week' ? `${fmtShort(from)} – ${fmtShort(to)}` : fmtLong(CAL.date);
     }
-    let list = [], logs = [], chs = [];
+    let list = [], logs = [], chs = [], plist = [];
+    const pReq = Promise.all([API.partners(), API.sharedWorkouts(from, to)]).catch(() => [[], []]);
     try { [SPORTS, list, logs, chs] = await Promise.all([API.sports(), API.workouts(from, to), API.challengeLogs({ from, to }), API.challenges()]); } catch (e) { fail(e); }
     CHS = chs;
+    const [partners, shared] = await pReq;
+    PARTNERS = partners.filter((x) => x.me_comparte);
+    if (!hid.amigos) plist = shared.filter((w) => PARTNERS.some((x) => x.user_id === w.user_id));
+    const byDayP = {}; plist.forEach((w) => (byDayP[w.fecha] = byDayP[w.fecha] || []).push(w));
     try { TPLS = await API.templates(); } catch (e) { TPLS = []; }
     list = list.filter((w) => !hid.sports.includes(w.deporte_id));
     logs = hid.retos ? [] : logs.filter((l) => chs.some((c) => c.id === l.reto_id));
     const byDay = {}; list.forEach((w) => (byDay[w.fecha] = byDay[w.fecha] || []).push(w));
     const logsDay = {}; logs.forEach((l) => (logsDay[l.fecha] = logsDay[l.fecha] || []).push(l));
     const dates = Array.from({ length: 7 }, (_, i) => addDays(monday(CAL.date), i));
-    const filtered = hid.sports.length || hid.retos;
+    const filtered = hid.sports.length || hid.retos || hid.amigos;
     let body;
     if (range === 'month') {
       const month = CAL.date.slice(0, 7), cells = [];
@@ -564,17 +585,18 @@
       body = `<div class="cal-month">${[1, 2, 3, 4, 5, 6, 7].map((i) => `<div class="mh">${DAYS_S[i]}</div>`).join('')}
         ${cells.map((d) => { const ws = byDay[d] || [], ls = logsDay[d] || [];
           return `<button class="mc ${d.slice(0, 7) !== month ? 'out' : ''} ${d === today() ? 'today' : ''}" data-day="${d}"><span class="n">${parse(d).getDate()}</span>
-          <span class="dots">${ws.slice(0, 4).map((w) => `<i style="background:${esc(sportById(w.deporte_id).color)}"></i>`).join('')}${ls.length ? '<i class="star">★</i>' : ''}</span></button>`; }).join('')}</div>
-        ${periodSummary(list.filter((w) => w.fecha.slice(0, 7) === month), 'del mes', logs.filter((l) => l.fecha.slice(0, 7) === month))}`;
+          <span class="dots">${ws.slice(0, 4).map((w) => `<i style="background:${esc(sportById(w.deporte_id).color)}"></i>`).join('')}${(byDayP[d] || []).slice(0, 3).map((w) => `<i class="pt" style="--c:${pColor(w.user_id)}"></i>`).join('')}${ls.length ? '<i class="star">★</i>' : ''}</span></button>`; }).join('')}</div>
+        ${periodSummary(list.filter((w) => w.fecha.slice(0, 7) === month), 'del mes', logs.filter((l) => l.fecha.slice(0, 7) === month))}${partnerSummary(plist.filter((w) => w.fecha.slice(0, 7) === month))}`;
     } else if (range === 'week') {
       body = `<div class="cal-week">${dates.map((d) => `<button class="h ${d === today() ? 'today' : ''}" data-day="${d}"><small>${DAYS_S[weekday(d)]}</small>${parse(d).getDate()}</button>`).join('')}
         ${dates.map((d) => `<div class="col" data-add="${d}">${(byDay[d] || []).map((w) => { const s = sportById(w.deporte_id); const t = w.plantilla_id && TPLS.find((x) => x.id === w.plantilla_id); return `<button class="blk" data-w="${w.id}" style="--c:${esc(s.color)}"><b>${esc(abbr(t ? t.nombre : s.nombre))}</b>${w.duracion_min ? `<span>${w.duracion_min}'</span>` : ''}</button>`; }).join('')}
-          ${(logsDay[d] || []).map((l) => { const c = chById(l.reto_id); return `<button class="blk reto" data-l="${l.id}" style="--c:${esc(c.color)}"><b>★ ${esc(abbr(c.nombre))}</b><span>${esc(fmtVal(l.valor))}</span></button>`; }).join('')}</div>`).join('')}</div>
-        ${periodSummary(list, 'de la semana', logs)}`;
+          ${(logsDay[d] || []).map((l) => { const c = chById(l.reto_id); return `<button class="blk reto" data-l="${l.id}" style="--c:${esc(c.color)}"><b>★ ${esc(abbr(c.nombre))}</b><span>${esc(fmtVal(l.valor))}</span></button>`; }).join('')}
+          ${(byDayP[d] || []).map((w) => `<button class="blk amigo" data-pw="${esc(w.id)}" style="--c:${pColor(w.user_id)}"><b>${esc(abbr(w.deporte.nombre))}</b><span>${esc(pInitial(w.user_id))}</span></button>`).join('')}</div>`).join('')}</div>
+        ${periodSummary(list, 'de la semana', logs)}${partnerSummary(plist)}`;
     } else {
-      const day = byDay[CAL.date] || [], dl = logsDay[CAL.date] || [];
+      const day = byDay[CAL.date] || [], dl = logsDay[CAL.date] || [], dp = byDayP[CAL.date] || [];
       DAYSETS = {}; try { (await API.setsFor(day.map((w) => w.id))).forEach((x) => (DAYSETS[x.entreno_id] = DAYSETS[x.entreno_id] || []).push(x)); } catch (e) { /* sin tabla de series todavía */ }
-      body = dayChips(dates) + (day.length || dl.length ? `<div class="wlist">${day.map(workoutCard).join('')}${dl.map(logCard).join('')}</div>`
+      body = dayChips(dates) + (day.length || dl.length || dp.length ? `<div class="wlist">${day.map(workoutCard).join('')}${dl.map(logCard).join('')}${dp.map(partnerCard).join('')}</div>`
         : `<div class="empty-state" style="margin-top:12px">Sin entrenos este día.<br><span class="small">Pulsa «＋ Añadir» para apuntar uno.</span></div>`);
     }
     main.innerHTML = demoBanner() + `
@@ -582,8 +604,10 @@
         <button class="btn sm primary" id="add">＋ Añadir</button></div>
       <div class="weeknav"><button class="icon-btn" data-nav="-1" aria-label="Anterior">‹</button><span class="label">${esc(label)}</span><button class="icon-btn" data-nav="1" aria-label="Siguiente">›</button></div>
       <div class="row" style="margin-bottom:10px"><button class="btn sm ${filtered ? 'primary' : 'ghost'} grow" id="filt">${filtered ? 'Filtro activo' : 'Filtrar'}</button>${CAL.date !== today() ? '<button class="btn sm ghost grow" id="hoy">Ir a hoy</button>' : ''}</div>
+      ${PARTNERS.length && !hid.amigos ? `<div class="legend"><span><i style="background:${esc(TEMA_C[ME.tema] || TEMA_C.lila)}"></i>Tú</span>${PARTNERS.map((x) => `<span><i class="pt" style="--c:${pColor(x.user_id)}"></i>${esc(x.nombre)}</span>`).join('')}</div>` : ''}
       ${body}`;
     const rerender = () => viewCalendar(main);
+    on(main, '[data-pw]', 'click', (b) => partnerSheet(plist.find((w) => w.id === b.dataset.pw)));
     on(main, '#rng button', 'click', (b) => { CAL.range = b.dataset.r; localStorage.setItem('ne_cal_range', CAL.range); rerender(); });
     on(main, '[data-nav]', 'click', (b) => {
       const n = +b.dataset.nav;
@@ -604,7 +628,34 @@
   let CHS = [];
   const chById = (id) => CHS.find((c) => c.id === id) || { nombre: 'Reto', unidad: '', color: '#b026ff' };
   const fmtVal = (v) => (+v).toString().replace('.', ',');
-  const calFilter = () => { try { return Object.assign({ sports: [], retos: false }, JSON.parse(localStorage.getItem('ne_cal_filter'))); } catch (e) { return { sports: [], retos: false }; } };
+  const calFilter = () => { try { return Object.assign({ sports: [], retos: false, amigos: false }, JSON.parse(localStorage.getItem('ne_cal_filter'))); } catch (e) { return { sports: [], retos: false, amigos: false }; } };
+
+  // ---- Entrenos de compañeros que te los comparten (solo lectura)
+  let PARTNERS = [];
+  const partnerOf = (id) => PARTNERS.find((x) => x.user_id === id) || { nombre: 'Compañero', tema: 'verde' };
+  // Su color de app; si coincide con el tuyo, el otro, para distinguirlos
+  const pColor = (id) => { const t = partnerOf(id).tema; return TEMA_C[t === ME.tema ? (ME.tema === 'verde' ? 'lila' : 'verde') : t] || TEMA_C.verde; };
+  const pInitial = (id) => (partnerOf(id).nombre || '?').trim().charAt(0).toUpperCase();
+  const pBits = (w) => [w.hora, w.duracion_min ? hm(w.duracion_min) : null, w.distancia_km ? (+w.distancia_km).toString().replace('.', ',') + ' km' : null, w.intensidad ? 'Intensidad ' + w.intensidad + '/10' : null].filter(Boolean);
+  function partnerCard(w) {
+    const c = pColor(w.user_id);
+    return `<button class="wcard amigo" data-pw="${esc(w.id)}" style="--c:${c}"><span class="bar"></span><span class="grow"><b><span class="who" style="--c:${c}">${esc(partnerOf(w.user_id).nombre)}</span>${esc(w.deporte.nombre)}</b>
+      <span class="muted small">${esc(pBits(w).join(' · ')) || 'Sin detalles'}</span>${w.notas ? `<span class="small note">${esc(w.notas)}</span>` : ''}</span><span class="chev">${I.chev}</span></button>`;
+  }
+  function partnerSheet(w) {
+    if (!w) return;
+    const p = partnerOf(w.user_id), c = pColor(w.user_id);
+    sheet(`<h2><span class="who" style="--c:${c}">${esc(p.nombre)}</span>${esc(w.deporte.nombre)}</h2>
+      <p class="muted small" style="margin-top:-6px">${esc(fmtLong(w.fecha))}${w.hora ? ' · ' + esc(w.hora) : ''}</p>
+      <div><div class="sumlist">${[['Duración', w.duracion_min ? hm(w.duracion_min) : null], ['Distancia', w.distancia_km ? (+w.distancia_km).toString().replace('.', ',') + ' km' : null], ['Intensidad', w.intensidad ? w.intensidad + '/10' : null]].filter((x) => x[1]).map((x) => `<div class="sumrow"><span class="grow">${x[0]}</span><b>${esc(x[1])}</b></div>`).join('') || '<div class="muted small">Sin detalles</div>'}</div>
+      ${w.notas ? `<p class="small note" style="margin:10px 0 0;white-space:pre-wrap">${esc(w.notas)}</p>` : ''}</div>
+      <p class="muted small">Es un entreno de ${esc(p.nombre)}: solo puedes verlo.</p>`);
+  }
+  function partnerSummary(plist) {
+    if (!PARTNERS.length || !plist.length) return '';
+    return `<div class="sumlist" style="margin-top:8px">${PARTNERS.map((x) => { const l = plist.filter((w) => w.user_id === x.user_id); if (!l.length) return '';
+      return `<div class="sumrow"><i style="background:transparent;border:2px solid ${pColor(x.user_id)};box-sizing:border-box"></i><span class="grow">${esc(x.nombre)}</span><span class="muted small">${l.length} · ${esc(hm(l.reduce((a, w) => a + (w.duracion_min || 0), 0)))}</span></div>`; }).join('')}</div>`;
+  }
 
   function logCard(l) {
     const c = chById(l.reto_id);
@@ -629,10 +680,11 @@
     sheet(`<h2>Qué ver en el calendario</h2>
       ${SPORTS.map((s) => `<label class="check fl"><input type="checkbox" data-s="${s.id}" ${f.sports.includes(s.id) ? '' : 'checked'}><i class="dot" style="background:${esc(s.color)}"></i>${esc(s.nombre)}</label>`).join('')}
       <label class="check fl"><input type="checkbox" id="fr" ${f.retos ? '' : 'checked'}><i class="dot" style="background:#fff"></i>★ Retos</label>
+      ${PARTNERS.length ? `<label class="check fl"><input type="checkbox" id="fa" ${f.amigos ? '' : 'checked'}><i class="dot" style="background:transparent;border:2px solid ${pColor(PARTNERS[0].user_id)};box-sizing:border-box"></i>Entrenos de ${esc(PARTNERS.map((x) => x.nombre).join(' y '))}</label>` : ''}
       <div class="row" style="margin-top:14px"><button class="btn grow" id="all">Ver todo</button><button class="btn primary grow" id="ok">Aplicar</button></div>`, (s) => {
       s.querySelector('#all').onclick = () => { localStorage.removeItem('ne_cal_filter'); closeSheet(); done(); };
       s.querySelector('#ok').onclick = () => {
-        const nf = { sports: [...s.querySelectorAll('[data-s]')].filter((c) => !c.checked).map((c) => c.dataset.s), retos: !s.querySelector('#fr').checked };
+        const nf = { sports: [...s.querySelectorAll('[data-s]')].filter((c) => !c.checked).map((c) => c.dataset.s), retos: !s.querySelector('#fr').checked, amigos: !!(s.querySelector('#fa') && !s.querySelector('#fa').checked) };
         localStorage.setItem('ne_cal_filter', JSON.stringify(nf)); closeSheet(); done();
       };
     });
@@ -1409,7 +1461,7 @@
     if (R.ser && ws.length) { try { sets = await API.setsFor(ws.map((w) => w.id)); } catch (e) { sets = []; } }
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-    const W = 210, H = 297, M = 14, CW = W - 2 * M, ACC = [139, 61, 255], DARK = [20, 18, 26], MUT = [110, 106, 120], LINE = [225, 222, 232];
+    const W = 210, H = 297, M = 14, CW = W - 2 * M, ACC = ME.tema === 'verde' ? [22, 163, 74] : [139, 61, 255], DARK = [20, 18, 26], MUT = [110, 106, 120], LINE = [225, 222, 232];
     let y = 0, page = 1;
     const T = (t, x, yy, o) => doc.text(pdfTxt(t), x, yy, o);
     const font = (sz, st, col) => { doc.setFontSize(sz); doc.setFont('helvetica', st || 'normal'); doc.setTextColor.apply(doc, col || DARK); };
@@ -1548,7 +1600,7 @@
     const maxN = Math.max(1, ...cols.map((c) => c.n));
     const VW = 320, VH = 150, top = 16, base = 128, gap = per === 'mes' ? 2 : 6, bw = (VW - gap * (cols.length - 1)) / cols.length;
     const bars = cols.map((c, i) => { const x = i * (bw + gap), h = c.n ? Math.max(4, (base - top) * c.n / maxN) : 0;
-      return `<g data-i="${i}" class="bar-g"><rect x="${x}" y="0" width="${bw}" height="${VH}" fill="transparent"/>${h ? `<path d="M${x},${base} V${base - h + 4} Q${x},${base - h} ${x + 4},${base - h} H${x + bw - 4} Q${x + bw},${base - h} ${x + bw},${base - h + 4} V${base} Z" fill="#b026ff"/>` : ''}
+      return `<g data-i="${i}" class="bar-g"><rect x="${x}" y="0" width="${bw}" height="${VH}" fill="transparent"/>${h ? `<path d="M${x},${base} V${base - h + 4} Q${x},${base - h} ${x + 4},${base - h} H${x + bw - 4} Q${x + bw},${base - h} ${x + bw},${base - h + 4} V${base} Z" fill="${accent2()}"/>` : ''}
         ${c.n && per !== 'mes' ? `<text x="${x + bw / 2}" y="${base - h - 4}" text-anchor="middle" class="bv">${c.n}</text>` : ''}<text x="${x + bw / 2}" y="${VH - 4}" text-anchor="middle" class="bl">${c.lab}</text></g>`; }).join('');
     sheet(`<h2>Entrenos · ${PER_L[per]}</h2>
       <div class="seg" id="sp" style="margin-bottom:10px">${Object.keys(PER_L).map((k) => `<button data-p="${k}" class="${k === per ? 'on' : ''}">${PER_L[k]}</button>`).join('')}</div>
@@ -1612,16 +1664,18 @@
         <span class="muted small">${esc(MEAS.filter((x) => m[x[0]] != null).map((x) => x[1] + ' ' + num(m[x[0]], x[3]) + ' ' + x[2]).join(' · '))}</span>${m.nota ? `<span class="small note">${esc(m.nota)}</span>` : ''}</span><span class="chev">${I.chev}</span></button>`).join('')}</div>
       ${hist.length > 8 ? `<button class="btn ghost block" id="more" style="margin-top:8px">${PROF.all ? 'Ver menos' : 'Ver todo (' + hist.length + ')'}</button>` : ''}`
       : `<div class="empty-state">Aún no hay registros.<br><span class="small">Pulsa «＋ Registrar» para apuntar tu peso y tu % de grasa.</span></div>`}
-      <div class="row" style="justify-content:space-between;margin:18px 0 8px"><div class="section-title" style="margin:0">Evaluaciones</div>
+      ${ME.nutricion ? `<div class="row" style="justify-content:space-between;margin:18px 0 8px"><div class="section-title" style="margin:0">Evaluaciones</div>
         <button class="btn sm primary" id="adde">＋ Añadir</button></div>
-      <div id="evals"><div class="muted small">Cargando evaluaciones…</div></div>
+      <div id="evals"><div class="muted small">Cargando evaluaciones…</div></div>` : ''}
       <div class="row" style="justify-content:space-between;margin:18px 0 8px"><div class="section-title" style="margin:0">Fotos</div>
         <button class="btn sm primary" id="addf">＋ Foto</button></div>
       <div id="fotos"><div class="muted small">Cargando fotos…</div></div>
 `;
     photosSection(main.querySelector('#fotos'), main.querySelector('#addf'));
-    evalSection(main.querySelector('#evals'), () => viewProfile(main));
-    main.querySelector('#adde').onclick = () => evalForm(null, () => viewProfile(main));
+    if (ME.nutricion) {
+      evalSection(main.querySelector('#evals'), () => viewProfile(main));
+      main.querySelector('#adde').onclick = () => evalForm(null, () => viewProfile(main));
+    }
 
     const rerender = () => viewProfile(main);
     main.querySelector('#settings').onclick = () => { location.hash = 'ajustes'; };
@@ -1783,7 +1837,7 @@
 
   // Gráfica de línea (una serie) en SVG, con cruceta y valor al tocar/arrastrar
   function lineChart(el, pts, unit, color) {
-    color = color || '#b026ff';
+    color = color || accent2();
     if (!pts.length) { el.innerHTML = '<p class="muted small" style="margin:12px 0 4px">Sin datos en este periodo.</p>'; return; }
     const W = Math.max(240, el.clientWidth), H = 170, L = 34, R = 10, T = 12, B = 24;
     const xs = pts.map((p) => parse(p.x).getTime()), ys = pts.map((p) => p.y);
@@ -1828,6 +1882,10 @@
     main.innerHTML = demoBanner() + `
       <div class="section-title">Cuenta</div>
       <div class="card"><div class="muted small">Sesión iniciada como</div><div style="overflow-wrap:anywhere">${esc(API.demo ? 'Modo demo' : (u && u.email) || '')}</div></div>
+      <div class="section-title">Color de la app</div>
+      <div class="seg wide" id="tema" style="grid-template-columns:1fr 1fr">${[['lila', 'Lila'], ['verde', 'Verde neón']].map(([k, l]) => `<button data-tema="${k}" class="${ME.tema === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <div class="section-title">Compartir entrenos</div>
+      <div id="share"><div class="muted small">Cargando…</div></div>
       <div class="section-title">Seguridad en este móvil</div>
       <button class="list-item" id="pin"><span class="grow"><b>${hasPin ? 'Cambiar PIN' : 'Activar PIN'}</b><br><span class="muted small">${hasPin ? 'La app pide el PIN al abrirla' : 'Pide un PIN de 4 cifras al abrir la app'}</span></span><span class="chev">${I.chev}</span></button>
       ${hasPin ? '<button class="list-item" id="nopin"><span class="grow"><b>Quitar PIN</b></span><span class="chev">' + I.chev + '</span></button>' : ''}
@@ -1843,6 +1901,11 @@
       <p class="muted small" style="text-align:center;margin-top:24px">Nutri Entreno · v${VERSION}</p>`;
     const q = (s) => main.querySelector(s);
     sportsSection(q('#sports'));
+    shareSection(q('#share'));
+    on(main, '#tema button', 'click', async (b) => {
+      const old = ME.tema; ME.tema = b.dataset.tema; applyTheme(); viewSettings(main);
+      try { await API.saveTheme(ME.tema); } catch (e) { ME.tema = old; applyTheme(); viewSettings(main); fail(e); }
+    });
     q('#implib').onclick = () => importLibrary(() => { location.hash = 'biblioteca'; });
     q('#pin').onclick = () => pinSetupSheet(() => viewSettings(main));
     if (q('#nopin')) q('#nopin').onclick = () => { localStorage.removeItem(PIN_KEY); toast('PIN quitado'); viewSettings(main); };
@@ -1850,6 +1913,25 @@
     if (q('#demo')) q('#demo').onclick = () => API.enterDemo();
     if (q('#resetdemo')) q('#resetdemo').onclick = () => { API.reset(); location.reload(); };
     if (q('#logout')) q('#logout').onclick = async () => { await API.signOut(); unlocked = false; location.hash = ''; boot(); };
+  }
+
+  // Con quién compartes tus entrenos (ellos los ven en su calendario) y quién te los comparte a ti
+  async function shareSection(box) {
+    const ps = await API.partners();
+    const redraw = () => shareSection(box);
+    box.innerHTML = `${ps.map((x) => `<div class="list-item" style="cursor:default"><span class="grow"><b>${esc(x.nombre)}</b><br><span class="muted small">${[x.yo_comparto ? 'Ve tus entrenos' : 'No ve tus entrenos', x.me_comparte ? 'tú ves los suyos' : 'no te comparte los suyos'].join(' · ')}</span></span>
+        ${x.yo_comparto ? `<button class="btn sm ghost" data-stop="${esc(x.user_id)}">Dejar de compartir</button>` : `<button class="btn sm" data-add="${esc(x.user_id)}">Compartir</button>`}</div>`).join('')}
+      ${API.demo ? '' : '<button class="list-item" id="addshare"><span class="grow"><b>Compartir con alguien</b><br><span class="muted small">Verá tus entrenos (no tus medidas, fotos ni retos)</span></span><span class="chev">' + I.chev + '</span></button>'}
+      <p class="muted small">En tu calendario salen con un punto de su color los entrenos de quien te los comparte.</p>`;
+    on(box, '[data-stop]', 'click', (b) => { const x = ps.find((y) => y.user_id === b.dataset.stop);
+      confirmSheet('¿Dejar de compartir con ' + x.nombre + '?', 'Dejará de ver tus entrenos en su calendario.', 'Dejar de compartir', async () => { await API.stopSharing(x.user_id); toast('Ya no compartes tus entrenos'); redraw(); }); });
+    const ask = (email) => sheet(`<h2>Compartir tus entrenos</h2><form id="f"><label class="field"><span>Email de su usuario en la app</span><input type="email" id="em" autocomplete="off" required value="${esc(email || '')}"></label>
+      <p class="muted small">Solo verá tus entrenos del calendario. Para que tú veas los suyos, tiene que compartir él también.</p><button class="btn primary block">Compartir</button></form>`, (s) => {
+      s.querySelector('#f').onsubmit = async (e) => { e.preventDefault();
+        try { await API.shareWith(s.querySelector('#em').value); closeSheet(); toast('Entrenos compartidos'); redraw(); } catch (err) { fail(err); } };
+    });
+    on(box, '[data-add]', 'click', () => ask(''));
+    const a = box.querySelector('#addshare'); if (a) a.onclick = () => ask('');
   }
 
   function pinSetupSheet(done) {

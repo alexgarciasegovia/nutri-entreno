@@ -90,6 +90,7 @@
       demo: false,
       configured: true,
       async user() { const { data } = await sb.auth.getSession(); return data.session ? data.session.user : null; },
+      async uid() { const u = await this.user(); if (!u) throw new Error('Sin sesión'); return u.id; },
       async signIn(email, password) {
         const { error } = await sb.auth.signInWithPassword({ email, password });
         if (error) throw new Error(/invalid/i.test(error.message) ? 'Email o contraseña incorrectos' : error.message);
@@ -98,16 +99,21 @@
       async getProfile() {
         const u = await this.user(); if (!u) return null;
         const row = ok(await sb.from('perfil').select('*').eq('user_id', u.id).maybeSingle());
-        return row || { user_id: u.id, nombre: '', email: u.email };
+        return row || { user_id: u.id, nombre: '', email: u.email, nutricion: false, tema: 'lila' };
       },
       async saveProfile(p) {
         const u = await this.user();
         const row = { user_id: u.id, nombre: p.nombre || null, altura_cm: p.altura_cm || null, fecha_nacimiento: p.fecha_nacimiento || null, objetivo: p.objetivo || null };
         return ok(await sb.from('perfil').upsert(row).select().single());
       },
+      async saveTheme(tema) {
+        const u = await this.user();
+        return ok(await sb.from('perfil').upsert({ user_id: u.id, tema }).select().single());
+      },
       // Deportes
       async sports() {
-        let list = ok(await sb.from('deportes').select('*').order('orden').order('created_at'));
+        const me = await this.uid();
+        let list = ok(await sb.from('deportes').select('*').eq('user_id', me).order('orden').order('created_at'));
         if (!list.length) list = ok(await sb.from('deportes').insert(DEFAULT_SPORTS.map((s, i) => Object.assign({ orden: i }, s))).select().order('orden'));
         return list;
       },
@@ -121,8 +127,24 @@
       },
       // Entrenos
       async workouts(from, to) {
-        return ok(await sb.from('entrenos').select('*').gte('fecha', from).lte('fecha', to).order('fecha').order('hora', { nullsFirst: true }))
+        const me = await this.uid();
+        return ok(await sb.from('entrenos').select('*').eq('user_id', me).gte('fecha', from).lte('fecha', to).order('fecha').order('hora', { nullsFirst: true }))
           .map((w) => Object.assign(w, { hora: t5(w.hora) }));
+      },
+      // Compartir (12_compartir.sql). Si aún no está ejecutado, todo esto devuelve vacío.
+      async partners() {
+        const { data, error } = await sb.rpc('companeros');
+        return error ? [] : data || [];
+      },
+      async shareWith(email) { ok(await sb.rpc('compartir_con', { p_email: email })); },
+      async stopSharing(viewer) { ok(await sb.from('compartir').delete().eq('owner', await this.uid()).eq('viewer', viewer)); },
+      // Entrenos de otros que te los comparten, con su deporte (solo lectura)
+      async sharedWorkouts(from, to) {
+        const me = await this.uid();
+        const { data, error } = await sb.from('entrenos').select('id, user_id, fecha, hora, duracion_min, intensidad, distancia_km, notas, deportes(nombre, color)')
+          .neq('user_id', me).gte('fecha', from).lte('fecha', to).order('fecha').order('hora', { nullsFirst: true });
+        if (error) return [];
+        return data.map((w) => Object.assign(w, { hora: t5(w.hora), deporte: w.deportes || { nombre: 'Entreno', color: '#888888' } }));
       },
       async saveWorkout(w) {
         const row = cleanWorkout(w);
@@ -330,8 +352,25 @@
       async user() { return { id: 'demo', email: 'demo@demo' }; },
       async signIn() {},
       async signOut() { localStorage.removeItem(MODE_KEY); },
-      async getProfile() { return Object.assign({ email: 'demo@demo' }, d.perfil); },
+      async getProfile() { return Object.assign({ email: 'demo@demo', nutricion: true, tema: 'lila' }, d.perfil); },
       async saveProfile(p) { d.perfil = Object.assign({}, d.perfil, p); save(); return d.perfil; },
+      async saveTheme(tema) { d.perfil = Object.assign({}, d.perfil, { tema }); save(); return d.perfil; },
+      // Compartir: en demo hay un compañero de ejemplo con unos entrenos fijos
+      async partners() { return d.noShare ? [] : [{ user_id: 'amigo', nombre: 'Amigo (demo)', tema: d.perfil.tema === 'verde' ? 'lila' : 'verde', yo_comparto: true, me_comparte: true }]; },
+      async shareWith() { throw new Error('En modo demo no se puede compartir'); },
+      async stopSharing() { d.noShare = true; save(); },
+      async sharedWorkouts(from, to) {
+        if (d.noShare) return [];
+        const out = [], m = new Date(); m.setDate(m.getDate() - ((m.getDay() + 6) % 7) - 28);
+        const kinds = [['CrossFit', '#ff3b6b', 60, '19:00'], ['Correr', '#06b6d4', 40, '08:00'], ['Gym', '#8b3dff', 75, '18:30']];
+        for (let i = 0; i < 70; i++) {
+          if (![0, 2, 4, 5].includes(i % 7)) continue;
+          const x = new Date(m); x.setDate(m.getDate() + i); const f = iso(x); if (f < from || f > to || f > iso(new Date())) continue;
+          const k = kinds[i % 3];
+          out.push({ id: 'amigo-' + f, user_id: 'amigo', fecha: f, hora: k[3], duracion_min: k[2], intensidad: 7, distancia_km: k[0] === 'Correr' ? 8 : null, notas: null, deporte: { nombre: k[0], color: k[1] } });
+        }
+        return out;
+      },
       async sports() { return d.deportes.slice().sort((a, b) => a.orden - b.orden); },
       async saveSport(s) {
         if (s.id) { const x = d.deportes.find((y) => y.id === s.id); Object.assign(x, s); save(); return x; }
