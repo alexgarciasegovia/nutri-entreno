@@ -297,7 +297,6 @@ svg.bars .bar-g.sel path { fill: #d58bff; }
 .mrow .mname { text-align: left; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
 .bk { min-height: 38px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); font-weight: 700; font-size: 16px; padding: 0; }
 .bk.empty { color: var(--line); line-height: 38px; }
-.bk.g-hc { border-color: rgba(176, 38, 255, .55); }
 .mtot { border-top: 1px solid var(--line); padding-top: 6px; }
 .mtot span { font-weight: 800; color: var(--accent-2); }
 .mextra { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; background: var(--surface-2);
