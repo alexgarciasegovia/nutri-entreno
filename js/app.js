@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '10.1 · guardar menú';
+  const VERSION = '10.2 · menús guardados';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -250,11 +250,7 @@
     on(box, '.menu-meal', 'click', (b) => b.dataset.i === 'fl' ? menuExtras(() => menuCard(box)) : menuMeal(+b.dataset.i, () => menuCard(box)));
     box.querySelector('#mclear').onclick = () => confirmSheet('¿Vaciar el menú de hoy?', 'Se borra lo que has elegido hoy.', 'Vaciar', async () => { menuSave({}); menuCard(box); });
     box.querySelector('#mview').onclick = () => menuView(menu);
-    box.querySelector('#msave').onclick = async (ev) => {
-      const b = ev.currentTarget; b.disabled = true;
-      try { await API.saveMenu({ fecha: today(), datos: menu, resumen: menuText(menu), completo: menuComplete(menu) }); localStorage.setItem(menuKey() + '_saved', JSON.stringify(menu)); toast('Menú guardado'); menuCard(box); }
-      catch (e) { fail(e); b.disabled = false; }
-    };
+    box.querySelector('#msave').onclick = () => saveSheet(menu, box);
     const saved = localStorage.getItem(menuKey() + '_saved');
     box.querySelector('#msaved').textContent = saved == null ? '' : saved === JSON.stringify(menu) ? '✓ Guardado' : 'Tienes cambios sin guardar';
   }
@@ -297,35 +293,118 @@
     };
     draw();
   }
-  function menuMeal(i, done) {
+  // Editor de una comida: grupos en orden, alimento y bloques. Lo usan el menú de hoy y la librería.
+  // opts: { day (menú del día para contar totales), top (html extra), setupTop(s, redraw), okLabel, onOk(items, s), done }
+  function mealEditor(i, items, save, opts) {
     const P = window.PLAN_NUTRI, F = window.PLAN_FOODS, G = P.grupos, c = P.comidas[i];
-    const menu = menuLoad(); let items = (menu[i] || []).slice();
-    const store = () => { menu[i] = items; menuSave(menu); };
-    const ctxOf = (g) => { const st = menuStatus(Object.assign({}, menu, { [i]: items })); return { meal: c.nombre, mp: sumG(items, g), mo: c.b[g] || 0, dp: st.put[g], do: st.obj[g] }; };
+    const dayOf = () => opts.day ? Object.assign({}, opts.day, { [i]: items }) : null;
+    const ctxOf = (g) => { const d = dayOf(), st = d && menuStatus(d); return { meal: c.nombre, mp: sumG(items, g), mo: c.b[g] || 0, dp: st ? st.put[g] : null, do: st ? st.obj[g] : null }; };
     const draw = (s) => {
       const shown = MENU_G.filter((g) => c.b[g] || items.some((x) => x.g === g) || s._extra === g);
-      const st = menuStatus(Object.assign({}, menu, { [i]: items }));
+      const d = dayOf(), st = d && menuStatus(d);
       s.querySelector('#body').innerHTML = shown.map((g) => { const its = items.map((x, k) => [x, k]).filter(([x]) => x.g === g), sum = sumG(items, g), o = c.b[g] || 0;
-        const ms = multsOf(G[g].max), left = st.obj[g] - st.eff[g];
+        const left = st ? st.obj[g] - st.eff[g] : 0;
         return `<div class="mg"><div class="mg-head"><b>${esc(G[g].nombre)}</b><span class="mtag ${tagCls(sum, o)}">${nb(sum)} / ${o} B</span></div>
           ${its.map(([x, k]) => `<div class="mi pick"><button class="mi-btn" data-k="${k}"><span class="grow">${esc(F[g][x.f][0])}</span><span class="mi-x">${fmtX(x.x)}</span><b class="mg-g">${esc(foodAmount(g, x))}</b></button><button class="icon-btn mdel" data-k="${k}" aria-label="Quitar">✕</button></div>`).join('')}
           <button class="btn sm ghost block madd" data-g="${g}">＋ ${its.length ? 'Combinar con otro alimento' : 'Elegir alimento'}</button>
           ${left !== 0 ? `<p class="muted small" style="margin:6px 0 0">En el día: ${left > 0 ? 'faltan ' + nb(left) : 'sobran ' + nb(-left)} B de ${esc(G[g].corto)}.</p>` : ''}</div>`; }).join('')
         + (MENU_G.some((g) => !shown.includes(g)) ? `<div class="muted small" style="margin:10px 0 6px">Mover bloques de otro grupo a esta comida:</div><div class="chips">${MENU_G.filter((g) => !shown.includes(g)).map((g) => `<button class="chip mextra-g" data-g="${g}">＋ ${G[g].corto}</button>`).join('')}</div>` : '');
-      on(s, '.mi-btn', 'click', (b) => { const it = items[+b.dataset.k]; foodPicker(it.g, it.x, it.f, (f, x) => { it.f = f; it.x = x; store(); draw(s); }, ctxOf(it.g)); });
-      on(s, '.mdel', 'click', (b) => { items.splice(+b.dataset.k, 1); store(); draw(s); });
+      on(s, '.mi-btn', 'click', (b) => { const it = items[+b.dataset.k]; foodPicker(it.g, it.x, it.f, (f, x) => { it.f = f; it.x = x; save(items); draw(s); }, ctxOf(it.g)); });
+      on(s, '.mdel', 'click', (b) => { items.splice(+b.dataset.k, 1); save(items); draw(s); });
       on(s, '.madd', 'click', (b) => { const g = b.dataset.g, rest = (c.b[g] || 0) - sumG(items, g), ms = multsOf(G[g].max);
         const x = ms.includes(rest) ? rest : rest > ms[ms.length - 1] ? ms[ms.length - 1] : 1;
-        foodPicker(g, x, null, (f, xx) => { items.push({ g, f, x: xx }); store(); draw(s); }, ctxOf(g)); });
+        foodPicker(g, x, null, (f, xx) => { items.push({ g, f, x: xx }); save(items); draw(s); }, ctxOf(g)); });
       on(s, '.mextra-g', 'click', (b) => { s._extra = b.dataset.g; draw(s); });
     };
     $sheet.innerHTML = '';
-    sheet(`<h2>${esc(c.nombre)} ${infoBtn('comidas')}</h2><p class="muted small" style="margin-top:-6px">Plan: ${MENU_G.filter((g) => c.b[g]).map((g) => c.b[g] + 'B ' + G[g].corto).join(' + ')}. Cantidades en crudo.</p><div id="body"></div>
-      <button class="btn primary block" id="ok" style="margin-top:12px">Listo</button>`, (s) => {
+    sheet(`<h2>${esc(opts.title || c.nombre)} ${infoBtn('comidas')}</h2><p class="muted small" style="margin-top:-6px">Plan: ${MENU_G.filter((g) => c.b[g]).map((g) => c.b[g] + 'B ' + G[g].corto).join(' + ')}. Cantidades en crudo.</p>
+      ${opts.top || ''}<div id="body"></div>
+      <button class="btn primary block" id="ok" style="margin-top:12px">${esc(opts.okLabel || 'Listo')}</button>`, (s) => {
       draw(s);
       s.querySelector('h2 .info-btn').onclick = () => showInfoTop('comidas');
-      s.querySelector('#ok').onclick = closeSheet;
-      onSheetClosed(done);
+      if (opts.setupTop) opts.setupTop(s, (newItems) => { items = newItems; save(items); draw(s); });
+      s.querySelector('#ok').onclick = async () => { if (opts.onOk && (await opts.onOk(items, s)) === false) return; closeSheet(); };
+      if (opts.done) onSheetClosed(opts.done);
+    });
+  }
+  function menuMeal(i, done) {
+    const menu = menuLoad();
+    mealEditor(i, (menu[i] || []).slice(), (its) => { menu[i] = its; menuSave(menu); }, {
+      day: menu, done,
+      top: '<button class="btn sm block" id="lload" style="margin-bottom:10px">📚 Cargar un menú guardado</button>',
+      setupTop: (s, set) => { s.querySelector('#lload').onclick = () => libPicker(i, (m) => { set(m.items.map((x) => Object.assign({}, x))); toast('Cargado: ' + m.nombre); }); }
+    });
+  }
+
+  // ---------------------------------------------------------------- LIBRERÍA DE MENÚS
+  let LIB = null;
+  async function libLoad() { try { LIB = await API.libMenus(); } catch (e) { LIB = LIB || []; fail(e); } return LIB; }
+  const libSummary = (m) => MENU_G.filter((g) => sumG(m.items, g)).map((g) => window.PLAN_NUTRI.grupos[g].corto + ' ' + nb(sumG(m.items, g))).join(' · ');
+  const libItemsHtml = (m) => MENU_G.flatMap((g) => m.items.filter((x) => x.g === g)).map((x) => `<div class="lib-it"><span>${esc(window.PLAN_FOODS[x.g][x.f][0])} <span class="muted">${fmtX(x.x)}</span></span><b>${esc(foodAmount(x.g, x))}</b></div>`).join('');
+  function libPicker(i, pick) {
+    const list = (LIB || []).filter((m) => m.comida === i), d = document.createElement('div');
+    d.innerHTML = `<div class="sheet-back top"><div class="sheet">${SHEET_TOP}<h2>${esc(window.PLAN_NUTRI.comidas[i].nombre)} guardados</h2>
+      ${list.length ? list.map((m, k) => `<button class="lib-card pickable" data-k="${k}"><b>${esc(m.nombre)}</b><span class="muted small">${esc(libSummary(m))}</span>${libItemsHtml(m)}</button>`).join('') : '<p class="muted">Aún no has guardado ningún menú de esta comida.</p>'}</div></div>`;
+    const back = d.firstChild; $sheet.appendChild(back); const close = () => back.remove(); sheetControls(back, close);
+    back.querySelectorAll('.lib-card').forEach((b) => { b.onclick = () => { pick(list[+b.dataset.k]); close(); }; });
+  }
+  function libSection(box) {
+    const P = window.PLAN_NUTRI;
+    const draw = () => { box.innerHTML = `<div class="lib-grid">${P.comidas.map((c, i) => { const n = (LIB || []).filter((m) => m.comida === i).length;
+      return `<button class="lib-btn" data-i="${i}"><b>${esc(c.nombre)}</b><span>${LIB ? n + (n === 1 ? ' menú' : ' menús') : '…'}</span></button>`; }).join('')}</div>`;
+      on(box, '.lib-btn', 'click', (b) => libList(+b.dataset.i, draw)); };
+    draw(); libLoad().then(draw);
+    box._redraw = () => libLoad().then(draw);
+  }
+  function libList(i, done) {
+    const c = window.PLAN_NUTRI.comidas[i];
+    const list = (LIB || []).filter((m) => m.comida === i);
+    sheet(`<h2>${esc(c.nombre)} · menús guardados</h2>
+      ${list.length ? list.map((m, k) => `<div class="lib-card"><div class="row"><b class="grow">${esc(m.nombre)}</b></div><span class="muted small">${esc(libSummary(m))}</span>${libItemsHtml(m)}
+        <div class="lib-acts"><button class="btn sm" data-use="${k}">Usar hoy</button><button class="btn sm" data-edit="${k}">Editar</button><button class="btn sm danger" data-del="${k}">Borrar</button></div></div>`).join('')
+        : '<p class="muted">Aún no hay menús de esta comida. Créalos en «Crea tu menú de hoy» y pulsa Guardar.</p>'}
+      <button class="btn block" id="lnew" style="margin-top:10px">＋ Crear menú de ${esc(c.nombre.toLowerCase())}</button>`, (s) => {
+      on(s, '[data-use]', 'click', (b) => { const m = list[+b.dataset.use], menu = menuLoad(); menu[i] = m.items.map((x) => Object.assign({}, x)); menuSave(menu); toast(c.nombre + ' de hoy: ' + m.nombre); closeSheet(); done(); const mb = document.getElementById('menu'); if (mb) menuCard(mb); });
+      on(s, '[data-edit]', 'click', (b) => libEdit(list[+b.dataset.edit], done));
+      on(s, '[data-del]', 'click', (b) => { const m = list[+b.dataset.del]; confirmSheet('¿Borrar «' + m.nombre + '»?', 'Se quita de tus menús guardados.', 'Borrar', async () => { await API.deleteLibMenu(m.id); toast('Menú borrado'); await libLoad(); done(); }); });
+      s.querySelector('#lnew').onclick = () => libEdit({ comida: i, nombre: c.nombre + ' ' + (LIB.filter((m) => m.comida === i).length + 1), items: [] }, done);
+    });
+  }
+  function libEdit(m, done) {
+    m = JSON.parse(JSON.stringify(m)); let items = m.items;
+    mealEditor(m.comida, items, (its) => { items = its; }, {
+      title: m.id ? 'Editar menú' : 'Nuevo menú',
+      top: `<label class="field"><span>Nombre</span><input id="lname" maxlength="80" value="${esc(m.nombre)}"></label>`,
+      okLabel: 'Guardar menú',
+      onOk: async (its, s) => {
+        const nombre = s.querySelector('#lname').value.trim(); if (!nombre) { toast('Ponle un nombre', true); return false; }
+        if (!its.length) { toast('Elige al menos un alimento', true); return false; }
+        try { await API.saveLibMenu({ id: m.id, comida: m.comida, nombre, items: its }); toast('Menú guardado'); await libLoad(); done(); } catch (e) { fail(e); return false; }
+      }
+    });
+  }
+  function saveSheet(menu, box) {
+    const P = window.PLAN_NUTRI, d = new Date(), tag = d.getDate() + '/' + (d.getMonth() + 1);
+    const meals = P.comidas.map((c, i) => [c, i]).filter(([c, i]) => (menu[i] || []).length);
+    sheet(`<h2>Guardar menú</h2>
+      <p class="muted small" style="margin-top:-6px">El menú de hoy se guarda siempre. Marca las comidas que quieras añadir a tus menús guardados y ponles nombre.</p>
+      ${meals.length ? meals.map(([c, i]) => `<div class="save-row"><label class="tick"><input type="checkbox" data-i="${i}" checked><span>${esc(c.nombre)}</span></label>
+        <input class="save-name" data-n="${i}" maxlength="80" value="${esc(c.nombre + ' ' + tag)}"><span class="muted small">${esc(libSummary({ items: menu[i] }))}</span></div>`).join('') : '<p class="muted">Aún no has elegido alimentos en ninguna comida.</p>'}
+      <button class="btn primary block" id="sv" style="margin-top:12px">Guardar</button>`, (s) => {
+      s.querySelector('#sv').onclick = async (ev) => {
+        const b = ev.currentTarget; b.disabled = true;
+        try {
+          await API.saveMenu({ fecha: today(), datos: menu, resumen: menuText(menu), completo: menuComplete(menu) });
+          localStorage.setItem(menuKey() + '_saved', JSON.stringify(menu));
+          const sel = [...s.querySelectorAll('input[type=checkbox]:checked')].map((x) => +x.dataset.i);
+          for (const i of sel) {
+            const nombre = s.querySelector(`[data-n="${i}"]`).value.trim() || P.comidas[i].nombre + ' ' + tag;
+            await API.saveLibMenu({ comida: i, nombre, items: menu[i] });
+          }
+          closeSheet(); toast(sel.length ? 'Guardado: menú de hoy + ' + sel.length + (sel.length === 1 ? ' comida' : ' comidas') : 'Menú de hoy guardado');
+          menuCard(box); const lb = document.getElementById('libbox'); if (lb && lb._redraw) lb._redraw();
+        } catch (e) { fail(e); b.disabled = false; }
+      };
     });
   }
   function listPicker(title, rows, sel, pick) {
@@ -387,6 +466,8 @@
       <div class="card"><ul class="obs">${P.observaciones.map((o) => `<li>${esc(o)}</li>`).join('')}</ul></div>
       <div class="section-title">Crea tu menú de hoy</div>
       <div id="menu"></div>
+      <div class="section-title">Menús guardados</div>
+      <div id="libbox"></div>
       <div class="section-title row" style="justify-content:space-between" id="tablas">Tablas de equivalencias <span id="ginfo">${infoBtn(groupInfo[NUT.g])}</span></div>
       <div class="chips grp">${Object.keys(G).map((k) => `<button class="chip ${k === NUT.g ? 'on' : ''}" data-k="${k}">${G[k].corto}</button>`).join('')}</div>
       <div id="tabla"></div>`;
@@ -425,6 +506,7 @@
     main.querySelector('#crudo').onclick = showCrudo;
     main.querySelector('#indic').onclick = () => showInfo('indicaciones');
     const mbox = main.querySelector('#menu'); menuCard(mbox);
+    libSection(main.querySelector('#libbox'));
     if (!localStorage.getItem(menuKey())) API.getMenu(today()).then((r) => { if (r && r.datos && !localStorage.getItem(menuKey())) { menuSave(r.datos); localStorage.setItem(menuKey() + '_saved', JSON.stringify(r.datos)); if (mbox.isConnected) menuCard(mbox); } }).catch(() => {});
     renderTable();
   }
