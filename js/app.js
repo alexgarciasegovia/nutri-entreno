@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '8.1 · arreglos';
+  const VERSION = '9.0 · nutrición';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -160,8 +160,95 @@
   const soon = (ic, title, text, fase) => `<div class="empty-state"><div class="ic">${ic}</div><h3 style="color:#fff;margin-bottom:6px">${title}</h3><p style="margin:0 0 10px">${text}</p><span class="badge">Llega en la fase ${fase}</span></div>`;
   const demoBanner = () => API.demo ? `<div class="demo-banner"><b>Modo demo.</b> Los datos de prueba se guardan solo en este navegador y no tocan tus datos reales.</div>` : '';
 
+  // ---------------------------------------------------------------- NUTRICIÓN (plan de Jon, solo consulta)
+  const NUT = { g: 'hc', m: 1 };
+  const multsOf = (max) => { const a = []; for (let x = 1; x <= max; x += 0.5) a.push(x); return a; };
+  const fmtX = (x) => 'x' + String(x).replace('.', ',');
+  const infoBtn = (k) => `<button class="info-btn" data-info="${k}" aria-label="Ver apuntes">i</button>`;
+  function showInfo(k) {
+    const N = window.PLAN_NUTRI.notas[k];
+    sheet(`<h2>${esc(N.t)}</h2>${N.n.map((b) => `<div class="note"><b>${esc(b[0])}</b><ul>${b.slice(1).map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>`).join('')}`);
+  }
+  function showCrudo() {
+    const P = window.PLAN_NUTRI;
+    sheet(`<h2>Crudo vs cocido ${infoBtn('crudo')}</h2>
+      <div class="cc-list">${P.crudoCocido.map((c, i) => `<button class="cc ${i === 0 ? 'on' : ''}" data-i="${i}"><span>${esc(c[1])}</span><b>${fmtX(c[3])}</b><span>${esc(c[2])}</span></button>`).join('')}</div>
+      <div class="cc-calc"><label class="field"><span>Gramos en crudo</span><input id="cr" type="text" inputmode="decimal" value="100"></label><span class="cc-eq">=</span><label class="field"><span>Gramos cocinado</span><input id="co" type="text" inputmode="decimal"></label></div>
+      <p class="muted small" id="ccl"></p>`, (s) => {
+      let i = 0;
+      const num = (v) => parseFloat(String(v).replace(',', '.'));
+      const r1 = (v) => isFinite(v) ? String(Math.round(v)) : '';
+      const lab = () => { s.querySelector('#ccl').textContent = P.crudoCocido[i][0] + ': cocinado = crudo ' + fmtX(P.crudoCocido[i][3]); };
+      const fromCr = () => { s.querySelector('#co').value = r1(num(s.querySelector('#cr').value) * P.crudoCocido[i][3]); lab(); };
+      s.querySelector('#cr').oninput = fromCr;
+      s.querySelector('#co').oninput = () => { s.querySelector('#cr').value = r1(num(s.querySelector('#co').value) / P.crudoCocido[i][3]); };
+      on(s, '.cc', 'click', (b) => { i = +b.dataset.i; s.querySelectorAll('.cc').forEach((x) => x.classList.toggle('on', x === b)); fromCr(); });
+      on(s, '.info-btn', 'click', (b) => { showInfoTop(b.dataset.info); });
+      fromCr();
+    });
+  }
+  // Apuntes encima de otra ventana abierta
+  function showInfoTop(k) {
+    const N = window.PLAN_NUTRI.notas[k], d = document.createElement('div');
+    d.innerHTML = `<div class="sheet-back top"><div class="sheet">${SHEET_TOP}<h2>${esc(N.t)}</h2>${N.n.map((b) => `<div class="note"><b>${esc(b[0])}</b><ul>${b.slice(1).map((p) => `<li>${esc(p)}</li>`).join('')}</ul></div>`).join('')}</div></div>`;
+    const back = d.firstChild; $sheet.appendChild(back); sheetControls(back, () => back.remove());
+  }
+
   function viewNutrition(main) {
-    main.innerHTML = demoBanner() + soon(I.nutri, 'Nutrición', 'Aquí irá tu plan de alimentación con la información de tu nutricionista.', 9);
+    const P = window.PLAN_NUTRI, F = window.PLAN_FOODS, G = P.grupos;
+    const cols = ['hc', 'pm', 'pg', 'g'];
+    const tot = (k) => P.comidas.reduce((a, c) => a + (c.b[k] || 0), 0);
+    const cell = (k, v) => v ? `<button class="bk g-${k}" data-g="${k}" data-m="${v}">${v}</button>` : '<span class="bk empty">–</span>';
+    const groupInfo = { hc: 'tablas', pm: 'proteina', pg: 'proteina', g: 'grasas', l: 'lacteos', f: 'fruta' };
+    main.innerHTML = demoBanner() + `
+      <div class="card plan-head"><div><h3>${esc(P.titulo)}</h3><p class="muted small" style="margin:0">${esc(P.autor)}</p></div>${infoBtn('general')}</div>
+      <div class="row nut-actions"><button class="btn sm" id="crudo">Crudo ↔ cocido</button><button class="btn sm" id="indic">Indicaciones</button></div>
+      <div class="section-title row" style="justify-content:space-between">Comidas del día ${infoBtn('comidas')}</div>
+      <div class="card meals">
+        <div class="mrow mhead"><span></span>${cols.map((k) => `<span>${G[k].corto}</span>`).join('')}</div>
+        ${P.comidas.map((c) => `<div class="mrow"><span class="mname">${esc(c.nombre)}</span>${cols.map((k) => cell(k, c.b[k])).join('')}</div>`).join('')}
+        <div class="mrow mtot"><span class="mname">Total</span>${cols.map((k) => `<span>${tot(k)}</span>`).join('')}</div>
+        ${P.extras.map((e) => `<button class="mextra" data-g="${e[3]}"><b>${esc(e[0])} · ${e[1]}</b><span class="muted small">${esc(e[2])}</span></button>`).join('')}
+        <p class="muted small" style="margin:8px 0 0">Toca un número para ver los gramos de cada alimento.</p>
+      </div>
+      <div class="section-title">Otras observaciones</div>
+      <div class="card"><ul class="obs">${P.observaciones.map((o) => `<li>${esc(o)}</li>`).join('')}</ul></div>
+      <div class="section-title row" style="justify-content:space-between" id="tablas">Tablas de equivalencias <span id="ginfo">${infoBtn(groupInfo[NUT.g])}</span></div>
+      <div class="chips grp">${Object.keys(G).map((k) => `<button class="chip ${k === NUT.g ? 'on' : ''}" data-k="${k}">${G[k].corto}</button>`).join('')}</div>
+      <div id="tabla"></div>`;
+
+    const renderTable = () => {
+      const k = NUT.g, box = main.querySelector('#tabla');
+      main.querySelector('#ginfo').innerHTML = infoBtn(groupInfo[k]);
+      main.querySelector('#ginfo .info-btn').onclick = () => showInfo(groupInfo[k]);
+      if (k === 'l') {
+        box.innerHTML = `<p class="muted small">Cada opción equivale a 1R de lácteos. Pautado entero, pero vale cualquiera, también desnatado.</p>
+          ${['Entero', 'Desnatado'].map((t) => `<div class="section-title">${t}</div>${F.l.filter((r) => r[0] === t).map((r) => `<div class="food"><span>${esc(r[1])}</span><b>${esc(r[2])}</b></div>`).join('')}`).join('')}`;
+        return;
+      }
+      if (k === 'f') {
+        box.innerHTML = `<p class="muted small">2 raciones al día, en cualquier momento.</p>${P.frutas.map((r) => `<div class="food fruit"><div><b class="fz">${esc(r[0])}</b><span>${esc(r[1])}</span><span class="muted small">${esc(r[3])}</span></div><b>${esc(r[2])}</b></div>`).join('')}`;
+        return;
+      }
+      const ms = multsOf(G[k].max); if (!ms.includes(NUT.m)) NUT.m = ms[ms.length - 1] < NUT.m ? ms[ms.length - 1] : 1;
+      const idx = ms.indexOf(NUT.m);
+      box.innerHTML = `<div class="mults">${ms.map((x) => `<button class="chip ${x === NUT.m ? 'on' : ''}" data-x="${x}">${fmtX(x)}</button>`).join('')}</div>
+        <p class="muted small" style="margin:2px 0 8px">${esc(G[k].nombre)} · ${String(NUT.m).replace('.', ',')} ${NUT.m === 1 ? 'bloque' : 'bloques'} · en crudo</p>
+        ${F[k].map((r) => `<div class="food"><span>${esc(r[0])}</span><b>${esc(r[idx + 1] || '–')}</b></div>`).join('')}`;
+      on(box, '.mults .chip', 'click', (b) => { NUT.m = +b.dataset.x; renderTable(); });
+      const sel = box.querySelector('.mults .on'); if (sel) sel.scrollIntoView({ block: 'nearest', inline: 'center' });
+    };
+    const pick = (k, m) => {
+      NUT.g = k; if (m) NUT.m = m;
+      main.querySelectorAll('.grp .chip').forEach((c) => c.classList.toggle('on', c.dataset.k === k));
+      renderTable();
+    };
+    on(main, '.grp .chip', 'click', (b) => pick(b.dataset.k));
+    on(main, '.bk[data-g], .mextra', 'click', (b) => { pick(b.dataset.g, b.dataset.m ? +b.dataset.m : 0); main.querySelector('#tablas').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    on(main, '.plan-head .info-btn, .section-title > .info-btn', 'click', (b) => showInfo(b.dataset.info));
+    main.querySelector('#crudo').onclick = showCrudo;
+    main.querySelector('#indic').onclick = () => showInfo('indicaciones');
+    renderTable();
   }
 
 
