@@ -303,7 +303,8 @@ svg.bars .bar-g.sel path { fill: #d58bff; }
   border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; margin-top: 6px; }
 .obs { margin: 0; padding-left: 18px; }
 .obs li + li { margin-top: 6px; }
-.chips.grp { flex-wrap: wrap; }
+.chips.grp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.chips.grp .chip { justify-content: center; min-height: 40px; }
 .mults { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 4px; scrollbar-width: none; }
 .mults::-webkit-scrollbar { display: none; }
 .mults .chip { flex: none; }
