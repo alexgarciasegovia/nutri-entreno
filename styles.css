@@ -385,3 +385,5 @@ svg.bars .bar-g.sel path { fill: #d58bff; }
 .need { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: -4px 0 10px; font-size: 14px; color: var(--muted); }
 .need b { color: #fff; }
 .sheet-back.top h2 { margin-bottom: 8px; }
+.sortbar { display: flex; align-items: center; gap: 6px; margin: 2px 0 8px; }
+.sortbar .chip { min-width: 72px; justify-content: center; }

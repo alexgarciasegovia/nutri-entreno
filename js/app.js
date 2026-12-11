@@ -1,6 +1,6 @@
 /* Nutri Entreno · fase 1: base, login, PIN local, pestañas, perfil y ajustes */
 (function () {
-  const VERSION = '9.5 · menú';
+  const VERSION = '9.6 · ordenar';
   const $app = document.getElementById('app');
   const $sheet = document.getElementById('sheet-root');
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -161,6 +161,15 @@
   const demoBanner = () => API.demo ? `<div class="demo-banner"><b>Modo demo.</b> Los datos de prueba se guardan solo en este navegador y no tocan tus datos reales.</div>` : '';
 
   // ---------------------------------------------------------------- NUTRICIÓN (plan de Jon, solo consulta)
+  // Orden de las listas de alimentos: tocar el mismo botón cambia entre ascendente y descendente
+  const SORT = (() => { try { return JSON.parse(localStorage.getItem('ne_sort')) || { k: '', d: 1 }; } catch (e) { return { k: '', d: 1 }; } })();
+  const amountNum = (v) => { const t = String(v || '').replace(',', '.'); const n = parseFloat(t); if (!isFinite(n)) return Infinity; return /\bL\b/.test(t) ? n * 1000 : n; };
+  const sortBar = () => `<div class="sortbar"><span class="muted small">Ordenar:</span>${[['az', 'A-Z'], ['peso', 'Peso']].map(([k, l]) => `<button class="chip ${SORT.k === k ? 'on' : ''}" data-sort="${k}">${l}${SORT.k === k ? (SORT.d > 0 ? ' ↑' : ' ↓') : ''}</button>`).join('')}</div>`;
+  const sortRows = (rows, name, amt) => { const a = rows.map((r, i) => [r, i]); if (!SORT.k) return a;
+    return a.sort((x, y) => SORT.d * (SORT.k === 'az' ? name(x[0]).localeCompare(name(y[0]), 'es') : (amountNum(amt(x[0])) - amountNum(amt(y[0]))) || name(x[0]).localeCompare(name(y[0]), 'es'))); };
+  const bindSort = (root, redraw) => root.querySelectorAll('[data-sort]').forEach((b) => { b.onclick = () => {
+    const k = b.dataset.sort; if (SORT.k === k) SORT.d = -SORT.d; else { SORT.k = k; SORT.d = 1; }
+    localStorage.setItem('ne_sort', JSON.stringify(SORT)); redraw(); }; });
   const NUT = { g: 'hc', m: 1 };
   const multsOf = (max) => { const a = []; for (let x = 1; x <= max; x += 0.5) a.push(x); return a; };
   const fmtX = (x) => 'x' + String(x).replace('.', ',');
@@ -256,13 +265,14 @@
     d.innerHTML = `<div class="sheet-back top"><div class="sheet">${SHEET_TOP}<h2>${esc(G[g].nombre)}</h2>
       ${ctx ? `<div class="need"><span>${esc(ctx.meal)}: <b>${nb(ctx.mp)} / ${nb(ctx.mo)} B</b></span><span>Día: <b>${nb(ctx.dp)} / ${nb(ctx.do)} B</b></span></div>` : ''}
       <p class="muted small" style="margin-top:-6px">Elige los bloques y toca el alimento. Cantidades en crudo.</p>
-      <div class="mults"></div><div class="plist"></div></div></div>`;
+      <div class="mults"></div><div class="sortbox"></div><div class="plist"></div></div></div>`;
     const back = d.firstChild; $sheet.appendChild(back);
     const close = () => back.remove(); sheetControls(back, close);
     const draw = () => {
       const idx = ms.indexOf(x);
       back.querySelector('.mults').innerHTML = ms.map((m) => `<button class="chip ${m === x ? 'on' : ''}" data-x="${m}">${fmtX(m)}</button>`).join('');
-      back.querySelector('.plist').innerHTML = F[g].map((r, fi) => `<button class="food pf ${fi === sel ? 'on' : ''}" data-f="${fi}"><span>${esc(r[0])}</span><b>${esc(r[idx + 1] || '–')}</b></button>`).join('');
+      back.querySelector('.sortbox').innerHTML = sortBar(); bindSort(back.querySelector('.sortbox'), draw);
+      back.querySelector('.plist').innerHTML = sortRows(F[g], (r) => r[0], (r) => r[idx + 1]).map(([r, fi]) => `<button class="food pf ${fi === sel ? 'on' : ''}" data-f="${fi}"><span>${esc(r[0])}</span><b>${esc(r[idx + 1] || '–')}</b></button>`).join('');
       back.querySelectorAll('.mults .chip').forEach((b) => { b.onclick = () => { x = +b.dataset.x; draw(); }; });
       back.querySelectorAll('.pf').forEach((b) => { b.onclick = () => { if (!(F[g][+b.dataset.f][idx + 1])) return toast('No hay cantidad para ' + fmtX(x), true); pick(+b.dataset.f, x); close(); }; });
       const on1 = back.querySelector('.mults .on'); if (on1) on1.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -302,9 +312,14 @@
   }
   function listPicker(title, rows, sel, pick) {
     const d = document.createElement('div');
-    d.innerHTML = `<div class="sheet-back top"><div class="sheet">${SHEET_TOP}<h2>${esc(title)}</h2>${rows.map((r, i) => `<button class="food pf ${i === sel ? 'on' : ''}" data-i="${i}"><span>${esc(r[0])}${r[2] ? `<br><span class="muted small">${esc(r[2])}</span>` : ''}</span><b>${esc(r[1])}</b></button>`).join('')}</div></div>`;
+    d.innerHTML = `<div class="sheet-back top"><div class="sheet">${SHEET_TOP}<h2>${esc(title)}</h2><div class="sortbox"></div><div class="plist"></div></div></div>`;
     const back = d.firstChild; $sheet.appendChild(back); const close = () => back.remove(); sheetControls(back, close);
-    back.querySelectorAll('.pf').forEach((b) => { b.onclick = () => { pick(+b.dataset.i); close(); }; });
+    const draw = () => {
+      back.querySelector('.sortbox').innerHTML = sortBar(); bindSort(back.querySelector('.sortbox'), draw);
+      back.querySelector('.plist').innerHTML = sortRows(rows, (r) => r[0], (r) => r[1]).map(([r, i]) => `<button class="food pf ${i === sel ? 'on' : ''}" data-i="${i}"><span>${esc(r[0])}${r[2] ? `<br><span class="muted small">${esc(r[2])}</span>` : ''}</span><b>${esc(r[1])}</b></button>`).join('');
+      back.querySelectorAll('.pf').forEach((b) => { b.onclick = () => { pick(+b.dataset.i); close(); }; });
+    };
+    draw();
   }
   function menuExtras(done) {
     const P = window.PLAN_NUTRI, F = window.PLAN_FOODS, menu = menuLoad();
@@ -364,7 +379,8 @@
       main.querySelector('#ginfo .info-btn').onclick = () => showInfo(groupInfo[k]);
       if (k === 'l') {
         box.innerHTML = `<p class="muted small">Cada opción equivale a 1R de lácteos. Pautado entero, pero vale cualquiera, también desnatado.</p>
-          ${['Entero', 'Desnatado'].map((t) => `<div class="section-title">${t}</div>${F.l.filter((r) => r[0] === t).map((r) => `<div class="food"><span>${esc(r[1])}</span><b>${esc(r[2])}</b></div>`).join('')}`).join('')}`;
+          ${sortBar()}${['Entero', 'Desnatado'].map((t) => `<div class="section-title">${t}</div>${sortRows(F.l.filter((r) => r[0] === t), (r) => r[1], (r) => r[2]).map(([r]) => `<div class="food"><span>${esc(r[1])}</span><b>${esc(r[2])}</b></div>`).join('')}`).join('')}`;
+        bindSort(box, renderTable);
         return;
       }
       if (k === 'f') {
@@ -375,7 +391,8 @@
       const idx = ms.indexOf(NUT.m);
       box.innerHTML = `<div class="mults">${ms.map((x) => `<button class="chip ${x === NUT.m ? 'on' : ''}" data-x="${x}">${fmtX(x)}</button>`).join('')}</div>
         <p class="muted small" style="margin:2px 0 8px">${esc(G[k].nombre)} · ${String(NUT.m).replace('.', ',')} ${NUT.m === 1 ? 'bloque' : 'bloques'} · en crudo</p>
-        ${F[k].map((r) => `<div class="food"><span>${esc(r[0])}</span><b>${esc(r[idx + 1] || '–')}</b></div>`).join('')}`;
+        ${sortBar()}${sortRows(F[k], (r) => r[0], (r) => r[idx + 1]).map(([r]) => `<div class="food"><span>${esc(r[0])}</span><b>${esc(r[idx + 1] || '–')}</b></div>`).join('')}`;
+      bindSort(box, renderTable);
       on(box, '.mults .chip', 'click', (b) => { NUT.m = +b.dataset.x; renderTable(); });
       const sel = box.querySelector('.mults .on'); if (sel) sel.scrollIntoView({ block: 'nearest', inline: 'center' });
     };
