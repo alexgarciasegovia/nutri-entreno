@@ -344,3 +344,31 @@ svg.bars .bar-g.sel path { fill: #d58bff; }
 .ev-row:last-child { border-bottom: 0; }
 .ev-row > span { color: var(--muted); min-width: 0; }
 .ev-row > b { text-align: right; }
+
+/* ---------- Crea tu menú ---------- */
+.menu-card { padding: 10px; }
+.menu-meal { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin-bottom: 6px; color: var(--text); }
+.menu-meal .grow { min-width: 0; }
+.mtags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.mtag { font-size: 11px; padding: 2px 7px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.mtag.part { border-color: #b98900; color: #ffc940; }
+.mtag.ok { border-color: var(--ok); color: var(--ok); }
+.menu-tot { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.menu-tot > div { background: var(--surface-2); border-radius: 10px; padding: 6px 2px; text-align: center; min-width: 0; }
+.menu-tot b { display: block; font-size: 15px; }
+.menu-tot span { font-size: 10.5px; color: var(--muted); }
+.menu-tot .ok b { color: var(--ok); }
+.menu-msgs { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+.menu-msgs .warn { color: #ffc940; }
+.menu-msgs li + li { margin-top: 4px; }
+.menu-done { color: var(--ok); font-weight: 600; margin: 8px 0 0; }
+.mg { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin-bottom: 10px; }
+.mg-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.mi { border-top: 1px solid var(--line); padding: 8px 0; }
+.mi select { width: 100%; min-width: 0; min-height: 42px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 16px; }
+.mi-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.mi-row:first-child { margin-top: 0; }
+.mi-row .mx { width: auto; flex: none; min-width: 84px; }
+.mi-row .ff, .mi-row .lf { flex: 1; }
+.mg-g { flex: 1; text-align: right; color: var(--accent-2); font-size: 17px; min-width: 0; }
+.mdel, .fdel, .ldel { flex: none; }
