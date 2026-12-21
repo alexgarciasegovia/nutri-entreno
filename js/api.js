@@ -69,7 +69,7 @@
 
   const numS = (x) => Object.assign(x, { kg: x.kg == null ? null : +x.kg, rpe: x.rpe == null ? null : +x.rpe });
   const cleanSet = (entrenoId, x) => ({ entreno_id: entrenoId, ejercicio_id: x.ejercicio_id || null, ejercicio_nombre: x.ejercicio_nombre, orden: x.orden || 0, serie: x.serie || 1,
-    kg: x.kg == null || x.kg === '' ? null : x.kg, reps: x.reps == null || x.reps === '' ? null : x.reps, rpe: x.rpe || null, nota: x.nota || null });
+    kg: x.kg == null || x.kg === '' ? null : x.kg, reps: x.reps == null || x.reps === '' ? null : x.reps, rpe: x.rpe == null || x.rpe === '' ? null : x.rpe, nota: x.nota || null });
 
   const cleanEval = (e) => {
     const datos = {};
@@ -329,7 +329,7 @@
       const gym = d.entrenos.filter((w) => { const s = d.deportes.find((x) => x.id === w.deporte_id); return s && (s.nombre === 'Gym' || s.nombre === 'Halterofilia'); });
       const ex = (n) => d.ejercicios.find((e) => e.nombre === n);
       gym.forEach((w, wi) => [['Sentadilla con barra', 80 + wi * 5, 5], ['Peso muerto rumano', 70 + wi * 5, 8]].forEach(([n, kg, reps], oi) => {
-        for (let k = 1; k <= 3; k++) d.series.push({ id: uid(), entreno_id: w.id, ejercicio_id: ex(n) && ex(n).id, ejercicio_nombre: n, orden: oi, serie: k, kg, reps, rpe: 7 + (k === 3 ? 1 : 0) });
+        for (let k = 1; k <= 3; k++) d.series.push({ id: uid(), entreno_id: w.id, ejercicio_id: ex(n) && ex(n).id, ejercicio_nombre: n, orden: oi, serie: k, kg, reps, rpe: k === 3 ? 1 : 2 });
       }));
     }
     if (!d.retos) {

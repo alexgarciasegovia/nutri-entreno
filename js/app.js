@@ -723,7 +723,7 @@
     w = Object.assign({}, w);
     const opts = SPORTS.filter((s) => s.activo || s.id === w.deporte_id);
     if (!w.deporte_id && opts[0]) w.deporte_id = null;
-    sheet(`<h2>${w.id ? 'Editar entreno' : 'Nuevo entreno'}</h2><form id="f">
+    sheet(`<h2>${w.id ? 'Editar entreno' : 'Nuevo entreno'}</h2><form id="wf">
       <div class="field"><span>Deporte</span><div class="sportpick">${opts.map((s) => `<button type="button" data-s="${s.id}" class="${s.id === w.deporte_id ? 'on' : ''}" style="--c:${esc(s.color)}">${esc(s.nombre)}</button>`).join('')}</div></div>
       <div class="field" id="tplf" hidden><span>Entreno</span><div class="sportpick" id="tplpick"></div><div id="tplmsg" class="small" style="margin-top:6px"></div></div>
       <div class="grid2">
@@ -735,9 +735,10 @@
       <div class="field"><span>Intensidad <b id="ival">${w.intensidad ? w.intensidad + '/10' : '—'}</b></span><div class="intens">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<button type="button" data-i="${n}" class="${n === w.intensidad ? 'on' : ''}">${n}</button>`).join('')}</div></div>
       <div class="field"><span>Ejercicios y series</span><div id="exbox"><div class="muted small">Cargando…</div></div></div>
       <label class="field"><span>Notas</span><textarea id="notas" rows="3" maxlength="1000">${esc(w.notas || '')}</textarea></label>
-      <button class="btn primary block" id="save">Guardar</button>
       ${w.id ? '<button type="button" class="btn danger block" id="del" style="margin-top:8px">Borrar entreno</button>' : ''}
     </form>`, (s) => {
+      // Guardar siempre visible arriba, en la cabecera fija de la ventana
+      s.querySelector('.sheet-top').insertAdjacentHTML('beforeend', '<button class="btn primary sm top-save" id="save" form="wf">Guardar entreno</button>');
       const exs = exerciseEditor(s.querySelector('#exbox'), w, () => s.querySelector('#fecha').value);
       // Entreno base: los del deporte elegido, o ninguno
       let tpls = null;
@@ -772,7 +773,7 @@
         s.querySelectorAll('.intens button').forEach((x) => x.classList.toggle('on', +x.dataset.i === w.intensidad));
         s.querySelector('#ival').textContent = w.intensidad ? w.intensidad + '/10' : '—';
       });
-      s.querySelector('#f').onsubmit = async (e) => {
+      s.querySelector('#wf').onsubmit = async (e) => {
         e.preventDefault();
         if (!w.deporte_id) return toast('Elige un deporte', true);
         const b = s.querySelector('#save'); b.disabled = true;
@@ -797,8 +798,8 @@
     return `<span class="small exsum">🏋 ${names.length} ${names.length === 1 ? 'ejercicio' : 'ejercicios'} · ${rows.length} ${rows.length === 1 ? 'serie' : 'series'}<br><span class="muted">${esc(names.slice(0, 3).join(', '))}${names.length > 3 ? '…' : ''}</span></span>`;
   }
   const dec = (v) => (v == null || v === '' ? '' : String(v).replace('.', ','));
-  const toNum = (v) => { v = String(v || '').trim().replace(',', '.'); return v === '' || isNaN(+v) ? null : +v; };
-  const setTxt = (x) => (x.kg != null ? dec(x.kg) + ' kg' : '') + (x.kg != null && x.reps != null ? ' × ' : '') + (x.reps != null ? x.reps : '') + (x.rpe ? ' @' + dec(x.rpe) : '') || '—';
+  const toNum = (v) => { v = String(v == null ? '' : v).trim().replace(',', '.'); return v === '' || isNaN(+v) ? null : +v; };
+  const setTxt = (x) => (x.kg != null ? dec(x.kg) + ' kg' : '') + (x.kg != null && x.reps != null ? ' × ' : '') + (x.reps != null ? x.reps : '') + (x.rpe != null && x.rpe !== '' ? ' · RIR ' + dec(x.rpe) : '') || '—';
 
   // Pauta de un ejercicio del entreno base: «4 × 6-8 · RIR 2 · 2'»
   const pautaTxt = (p) => [(p.series || 1) + ' × ' + (p.reps || '?'), p.rir ? 'RIR ' + p.rir : '', p.descanso ? 'desc. ' + p.descanso : '', p.ss ? 'superserie con el siguiente' : '', p.nota || ''].filter(Boolean).join(' · ');
@@ -814,11 +815,11 @@
         <div class="exh"><b class="grow">${esc(e.ejercicio_nombre)}</b>${e.video ? `<a class="yt sm" href="${esc(e.video)}" target="_blank" rel="noopener" aria-label="Vídeo">${YT}</a>` : ''}<button type="button" class="icon-btn sm" data-rm="${i}" aria-label="Quitar ejercicio">✕</button></div>
         ${e.pauta ? `<div class="pauta small">${esc(pautaTxt(e.pauta))}</div>` : ''}
         ${e.last ? `<div class="last small"><span class="muted">Última vez (${esc(fmtShort(e.last.fecha))}):</span> ${esc(e.last.sets.map(setTxt).join(' · '))} <button type="button" class="link" data-copy="${i}">Copiar</button>${e.pauta && toca(e.pauta, e.last.sets) ? '<br><b class="up">↑ Llegaste al tope de reps: toca subir peso</b>' : ''}</div>` : ''}
-        <div class="setrow head"><span>#</span><span>kg</span><span>reps</span><span>RPE</span><span></span></div>
+        <div class="setrow head"><span>#</span><span>kg</span><span>reps</span><span>RIR</span><span></span></div>
         ${e.sets.map((x, j) => `<div class="setrow"><span class="n">${j + 1}</span>
           <input type="text" inputmode="decimal" autocomplete="off" data-f="kg" data-j="${j}" value="${esc(dec(x.kg))}" aria-label="kg serie ${j + 1}">
           <input type="text" inputmode="numeric" autocomplete="off" data-f="reps" data-j="${j}" value="${esc(x.reps == null ? '' : x.reps)}" aria-label="reps serie ${j + 1}">
-          <input type="text" inputmode="decimal" autocomplete="off" data-f="rpe" data-j="${j}" value="${esc(dec(x.rpe))}" aria-label="RPE serie ${j + 1}">
+          <input type="text" inputmode="decimal" autocomplete="off" data-f="rpe" data-j="${j}" value="${esc(dec(x.rpe))}" aria-label="RIR serie ${j + 1}">
           <button type="button" class="icon-btn sm" data-rs="${j}" aria-label="Quitar serie">−</button></div>`).join('')}
         <button type="button" class="btn sm ghost block" data-adds="${i}">＋ Serie</button></div>`).join('')
         + `<button type="button" class="btn sm block" id="addex">＋ Añadir ejercicio</button>`;

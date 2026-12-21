@@ -14,7 +14,7 @@ create table if not exists public.entreno_series (
   serie            int  not null default 1,   -- número de serie
   kg               numeric(6,2) check (kg >= 0),
   reps             int  check (reps between 0 and 1000),
-  rpe              numeric(3,1) check (rpe between 1 and 10),
+  rpe              numeric(3,1) check (rpe between 0 and 10),   -- en la app se muestra como RIR
   nota             text check (char_length(nota) <= 300),
   created_at       timestamptz not null default now()
 );
